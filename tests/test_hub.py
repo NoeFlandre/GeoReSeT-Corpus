@@ -9,9 +9,10 @@ from georeset import hub
 class _FakeApi:
     """Records every call with all its arguments."""
 
-    def __init__(self, tags=()):
+    def __init__(self, tags=(), status="draft"):
         self.calls = []
         self.tags = tags
+        self.status = status
 
     def create_repo(self, *args, **kwargs):
         self.calls.append(("create_repo", args, kwargs))
@@ -29,6 +30,10 @@ class _FakeApi:
 
     def change_discussion_status(self, *args, **kwargs):
         self.calls.append(("change_discussion_status", args, kwargs))
+
+    def get_discussion_details(self, *args, **kwargs):
+        self.calls.append(("get_discussion_details", args, kwargs))
+        return SimpleNamespace(status=self.status)
 
     def merge_pull_request(self, *args, **kwargs):
         self.calls.append(("merge_pull_request", args, kwargs))
@@ -293,16 +298,25 @@ def test_propose_uploads_to_a_new_pull_request(tmp_path, monkeypatch):
     assert api.calls[1:] == [*folders, ("upload_file", (), card)]
 
 
-def test_release_opens_merges_then_tags(monkeypatch):
-    api = _FakeApi(tags=["v1.0", "v1.1"])
+def test_release_opens_a_draft_merges_then_tags(monkeypatch):
+    api = _FakeApi(tags=["v1.0", "v1.1"], status="draft")
     monkeypatch.setattr(hub, "HfApi", lambda: api)
     hub.release("me/d", 3, "v1.2")
     assert api.calls == [
         ("list_repo_refs", ("me/d",), {"repo_type": "dataset"}),
+        ("get_discussion_details", ("me/d", 3), {"repo_type": "dataset"}),
         ("change_discussion_status", ("me/d", 3, "open"), {"repo_type": "dataset"}),
         ("merge_pull_request", ("me/d", 3), {"repo_type": "dataset"}),
         ("create_tag", ("me/d",), {"tag": "v1.2", "repo_type": "dataset"}),
     ]
+
+
+def test_release_merges_an_open_pull_request_without_reopening_it(monkeypatch):
+    api = _FakeApi(tags=["v1.0"], status="open")
+    monkeypatch.setattr(hub, "HfApi", lambda: api)
+    hub.release("me/d", 14, "v2.1")
+    assert ("change_discussion_status", ("me/d", 14, "open"), {"repo_type": "dataset"}) not in api.calls
+    assert ("merge_pull_request", ("me/d", 14), {"repo_type": "dataset"}) in api.calls
 
 
 def test_release_refuses_a_tag_that_exists_before_merging_anything(monkeypatch):
