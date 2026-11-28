@@ -28,3 +28,28 @@ def engine_kwargs() -> dict[str, object]:
         "max_running_requests": MAX_RUNNING_REQUESTS,
         **ENGINE,
     }
+
+
+# Gemma 4 E4B-it: the same prompt and pipeline, its recommended sampling (no draft model, thinking on).
+GEMMA_MODEL_ID = "google/gemma-4-E4B-it"
+GEMMA_REVISION = "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
+GEMMA_SAMPLING = {
+    "temperature": 1.0,
+    "top_p": 0.95,
+    "top_k": 64,
+    "max_new_tokens": MAX_NEW_TOKENS,
+    "skip_special_tokens": False,  # keeps the channel markers in the text
+}
+
+
+def gemma_engine_kwargs() -> dict[str, object]:
+    """Arguments of ``sglang.Engine`` for Gemma 4 E4B-it: no draft model; the same speed settings."""
+    return {
+        "model_path": GEMMA_MODEL_ID,
+        "revision": GEMMA_REVISION,
+        "max_running_requests": MAX_RUNNING_REQUESTS,
+        "dtype": ENGINE["dtype"],
+        "random_seed": ENGINE["random_seed"],
+        "disable_radix_cache": ENGINE["disable_radix_cache"],
+        "mem_fraction_static": ENGINE["mem_fraction_static"],
+    }

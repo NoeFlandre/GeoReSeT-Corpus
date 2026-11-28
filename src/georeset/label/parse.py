@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 PARSER_VERSION = "2"
-THINK_CLOSE = "</think>"
+THINK_CLOSE = "</think>"  # LFM2.5 ends its reasoning with this
+GEMMA_CLOSE = "<channel|>"  # Gemma 4 ends its thought block with this (thinking mode)
 
 _LABEL = re.compile(r"\b(yes|no)\b", re.IGNORECASE)
 _EXACT = re.compile(r"^\W*(yes|no)\W*$", re.IGNORECASE)
@@ -70,15 +71,18 @@ def _is_input_too_long(raw: str) -> bool:
     return max_new_tokens is None and requested_tokens >= context_limit
 
 
-def parse_generation(raw: str, *, truncated: bool) -> Verdict:
-    """Recover ``yes``/``no`` from a thinking-mode generation, or say why not."""
+def parse_generation(raw: str, *, truncated: bool, close: str = THINK_CLOSE) -> Verdict:
+    """Recover ``yes``/``no`` from a thinking-mode generation, or say why not.
+
+    ``close`` is the marker that ends the reasoning: ``</think>`` for LFM2.5, ``<channel|>`` for Gemma 4.
+    """
     if _is_input_too_long(raw):
         return _failed(Failure.INPUT_TOO_LONG)
     if truncated:
         return _failed(Failure.TRUNCATED)
-    if THINK_CLOSE not in raw:
+    if close not in raw:
         return _failed(Failure.UNCLOSED_THINK)
-    return parse_answer(raw.rsplit(THINK_CLOSE, 1)[1].strip())
+    return parse_answer(raw.rsplit(close, 1)[1].strip())
 
 
 def parse_answer(answer: str) -> Verdict:

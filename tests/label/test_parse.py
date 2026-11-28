@@ -1,6 +1,6 @@
 import pytest
 
-from georeset.label.parse import Decision, Failure, ParseMode, parse_answer, parse_generation
+from georeset.label.parse import GEMMA_CLOSE, Decision, Failure, ParseMode, parse_answer, parse_generation
 
 
 @pytest.mark.parametrize(
@@ -55,3 +55,14 @@ def test_rubric_mentions_in_reasoning_never_decide():
 
 def test_label_inside_word_is_not_a_label():
     assert parse_answer("nobody knows").failure is Failure.NO_LABEL
+
+
+def test_gemma_answer_follows_the_channel_close():
+    raw = "<|channel>thought\nlong reasoning mentions yes and no<channel|>no"
+    verdict = parse_generation(raw, truncated=False, close=GEMMA_CLOSE)
+    assert (verdict.decision, verdict.failure) == (Decision.NO, None)
+
+
+def test_gemma_without_a_channel_close_is_unclosed():
+    verdict = parse_generation("<|channel>thought\nstill thinking", truncated=False, close=GEMMA_CLOSE)
+    assert verdict.failure == Failure.UNCLOSED_THINK
