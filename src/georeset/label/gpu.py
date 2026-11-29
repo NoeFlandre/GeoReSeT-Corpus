@@ -1,0 +1,92 @@
+"""The Gemma round's GPU job: claim a work shard in the bucket, label its texts, upload the results.
+
+A job claims shards until none is left or the time left is too short for one more shard (a claim is
+released with its result; a claim left by a dead job expires after ``workqueue.CLAIM_S``).
+"""
+
+import asyncio
+from collections.abc import Callable
+from dataclasses import asdict
+from pathlib import Path
+from typing import Protocol
+
+import polars as pl
+
+from georeset import workqueue
+from georeset.label import worker
+
+WINDOW = 256  # requests in flight; the engine runs max_running_requests of them at once
+SHARD_BUDGET_S = 30 * 60  # a shard takes about 25 minutes: claim one only when this much time is left
+RESULT_SCHEMA = {
+    "verify_steps": pl.Int64,
+    "accepted_drafts": pl.Int64,
+    "proposed_drafts": pl.Int64,
+    "latency_s": pl.Float64,
+}
+
+
+class Store(Protocol):
+    def files(self, prefix: str) -> list[str]: ...
+    def put(self, files: list) -> None: ...
+    def get(self, files: list) -> None: ...
+    def delete(self, paths: list[str]) -> None: ...
+
+
+def _done(paths: list[str]) -> set[str]:
+    return {path.removeprefix("results/").removesuffix(".parquet") for path in paths}
+
+
+def run(
+    store: Store,
+    scratch: Path,
+    encode_texts: Callable[[list[str]], list[list[int]]],
+    engine: worker.AsyncEngine,
+    now: Callable[[], float],
+    deadline: float | None = None,
+) -> int:
+    """Claim and label shards until none is left or the deadline is too near; returns how many were done."""
+    done = 0
+    while deadline is None or deadline - now() > SHARD_BUDGET_S:
+        claimed = _claim(store, now())
+        if claimed is None:
+            break
+        _label(store, scratch, claimed, encode_texts, engine)
+        done += 1
+    return done
+
+
+def _claim(store: Store, started: float) -> tuple[str, str] | None:
+    """The next free shard and its claim file (``claims/<shard>.<start time>``), or None if none is free."""
+    taken = workqueue.claims(store.files("claims/"), started) | _done(store.files("results/"))
+    shard = workqueue.choose(store.files("work/"), taken, offset=0)
+    if shard is None:
+        return None
+    claim = f"claims/{shard}.{int(started)}"
+    store.put([(b"", claim)])
+    return shard, claim
+
+
+def _label(
+    store: Store,
+    scratch: Path,
+    claimed: tuple[str, str],
+    encode_texts: Callable[[list[str]], list[list[int]]],
+    engine: worker.AsyncEngine,
+) -> None:
+    """Label one claimed shard, upload its result, and release the shard and its claim."""
+    shard, claim = claimed
+    local = scratch / "work" / f"{shard}.parquet"
+    store.get([(f"work/{shard}.parquet", local)])
+    frame = pl.read_parquet(local)
+    texts = frame["text"].to_list()
+    ids = encode_texts(texts)
+    items = [
+        worker.Item(key, text, input_ids)
+        for key, text, input_ids in zip(frame["text_sha256"].to_list(), texts, ids, strict=True)
+    ]
+    generations = asyncio.run(worker.label(engine, items, window=WINDOW))
+    result = scratch / "results" / f"{shard}.parquet"
+    result.parent.mkdir(parents=True, exist_ok=True)
+    pl.from_dicts([asdict(g) for g in generations], schema_overrides=RESULT_SCHEMA).write_parquet(result)
+    store.put([(result, f"results/{shard}.parquet")])
+    store.delete([f"work/{shard}.parquet", claim])
