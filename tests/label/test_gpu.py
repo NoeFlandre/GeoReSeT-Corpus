@@ -137,3 +137,9 @@ def test_results_carry_the_decision_and_failure(tmp_path):
     result = pl.read_parquet(store.root / "results/00000.parquet")
     assert result["decision"].to_list() == ["no", "yes"]
     assert result["failure"].to_list() == [None, None]
+
+
+def test_a_letterless_text_is_decided_no_by_rule():
+    from georeset.label import records
+
+    assert gpu._decision(records.rule_decided_no("sha", 3)) == {"decision": "no", "failure": None}

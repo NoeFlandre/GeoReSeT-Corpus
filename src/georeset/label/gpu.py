@@ -16,6 +16,7 @@ import polars as pl
 from georeset import workqueue
 from georeset.label import worker
 from georeset.label.parse import GEMMA_CLOSE, parse_generation
+from georeset.label.records import RULE_NO_LETTERS
 
 WINDOW = 256  # requests in flight; the engine runs max_running_requests of them at once
 SHARD_BUDGET_S = 30 * 60  # a shard takes about 25 minutes: claim one only when this much time is left
@@ -39,6 +40,8 @@ class Store(Protocol):
 
 def _decision(generation: worker.Generation) -> dict[str, str | None]:
     """The round's decision for a generation: yes, no or failed, and why it failed."""
+    if generation.finish_reason == RULE_NO_LETTERS:  # decided by rule: a text without letters is no
+        return {"decision": "no", "failure": None}
     verdict = parse_generation(generation.raw_output, truncated=generation.truncated, close=GEMMA_CLOSE)
     failure = None if verdict.failure is None else str(verdict.failure)
     return {"decision": str(verdict.decision), "failure": failure}
