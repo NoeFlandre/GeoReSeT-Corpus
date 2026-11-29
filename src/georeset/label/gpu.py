@@ -15,11 +15,14 @@ import polars as pl
 
 from georeset import workqueue
 from georeset.label import worker
+from georeset.label.parse import GEMMA_CLOSE, parse_generation
 
 WINDOW = 256  # requests in flight; the engine runs max_running_requests of them at once
 SHARD_BUDGET_S = 30 * 60  # a shard takes about 25 minutes: claim one only when this much time is left
 SHARD_TIMEOUT_S = 45 * 60  # a shard that takes longer is stalled: its claim expires and another job takes it
 RESULT_SCHEMA = {
+    "decision": pl.String,
+    "failure": pl.String,
     "verify_steps": pl.Int64,
     "accepted_drafts": pl.Int64,
     "proposed_drafts": pl.Int64,
@@ -32,6 +35,13 @@ class Store(Protocol):
     def put(self, files: list) -> None: ...
     def get(self, files: list) -> None: ...
     def delete(self, paths: list[str]) -> None: ...
+
+
+def _decision(generation: worker.Generation) -> dict[str, str | None]:
+    """The round's decision for a generation: yes, no or failed, and why it failed."""
+    verdict = parse_generation(generation.raw_output, truncated=generation.truncated, close=GEMMA_CLOSE)
+    failure = None if verdict.failure is None else str(verdict.failure)
+    return {"decision": str(verdict.decision), "failure": failure}
 
 
 def _done(paths: list[str]) -> set[str]:
@@ -103,6 +113,7 @@ def _label(
     print(f"shard {shard} labelled: {len(items)} texts in {time.monotonic() - started:.0f} s", flush=True)
     result = scratch / "results" / f"{shard}.parquet"
     result.parent.mkdir(parents=True, exist_ok=True)
-    pl.from_dicts([asdict(g) for g in generations], schema_overrides=RESULT_SCHEMA).write_parquet(result)
+    rows = [{**asdict(g), **_decision(g)} for g in generations]
+    pl.from_dicts(rows, schema_overrides=RESULT_SCHEMA).write_parquet(result)
     store.put([(result, f"results/{shard}.parquet")])
     store.delete([f"work/{shard}.parquet", claim])

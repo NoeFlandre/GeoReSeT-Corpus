@@ -53,7 +53,10 @@ def _encode(texts):
 
 def _engine(texts):
     answers = ["yes" if i % 2 else "no" for i in range(len(texts))]
-    replies = {(len(t),): completion(f"reasoning</think>{a}") for t, a in zip(texts, answers, strict=True)}
+    replies = {
+        (len(t),): completion(f"<|channel>thought\nreasoning<channel|>{a}")
+        for t, a in zip(texts, answers, strict=True)
+    }
     return FakeEngine(replies)
 
 
@@ -125,3 +128,12 @@ def test_every_shard_of_a_job_runs_on_the_same_event_loop(tmp_path):
     engine = _LoopRecordingEngine(["a", "bb"])
     assert gpu.run(store, tmp_path / "scratch", _encode, engine, now=lambda: 1000.0) == 2
     assert len(engine.loops) == 2 and engine.loops[0] is engine.loops[1]
+
+
+def test_results_carry_the_decision_and_failure(tmp_path):
+    store = MemoryStore(tmp_path / "bucket")
+    _shard(store, "00000", ["a", "bb"])
+    gpu.run(store, tmp_path / "scratch", _encode, _engine(["a", "bb"]), now=lambda: 1000.0)
+    result = pl.read_parquet(store.root / "results/00000.parquet")
+    assert result["decision"].to_list() == ["no", "yes"]
+    assert result["failure"].to_list() == [None, None]
