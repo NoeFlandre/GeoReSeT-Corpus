@@ -14,3 +14,10 @@ def test_split_template_around_the_prompt():
 def test_split_template_requires_exactly_one_prompt(rendered):
     with pytest.raises(ValueError, match="exactly once"):
         split_template(rendered)
+
+
+def test_gemma_template_kwargs_turn_thinking_on():
+    from georeset.label.tokenizer import CHAT_TEMPLATE_KWARGS, GEMMA_CHAT_TEMPLATE_KWARGS
+
+    assert CHAT_TEMPLATE_KWARGS == {"enable_thinking": False}
+    assert GEMMA_CHAT_TEMPLATE_KWARGS == {"enable_thinking": True}
