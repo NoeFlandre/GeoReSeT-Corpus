@@ -5,6 +5,7 @@ released with its result; a claim left by a dead job expires after ``workqueue.C
 """
 
 import asyncio
+import time
 from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
@@ -17,6 +18,7 @@ from georeset.label import worker
 
 WINDOW = 256  # requests in flight; the engine runs max_running_requests of them at once
 SHARD_BUDGET_S = 30 * 60  # a shard takes about 25 minutes: claim one only when this much time is left
+SHARD_TIMEOUT_S = 45 * 60  # a shard that takes longer is stalled: its claim expires and another job takes it
 RESULT_SCHEMA = {
     "verify_steps": pl.Int64,
     "accepted_drafts": pl.Int64,
@@ -43,15 +45,20 @@ def run(
     engine: worker.AsyncEngine,
     now: Callable[[], float],
     deadline: float | None = None,
+    shard_timeout_s: float = SHARD_TIMEOUT_S,
 ) -> int:
     """Claim and label shards until none is left or the deadline is too near; returns how many were done."""
     done = 0
-    while deadline is None or deadline - now() > SHARD_BUDGET_S:
-        claimed = _claim(store, now())
-        if claimed is None:
-            break
-        _label(store, scratch, claimed, encode_texts, engine)
-        done += 1
+    loop = asyncio.new_event_loop()  # one loop for the whole job: the engine's async state is bound to it
+    try:
+        while deadline is None or deadline - now() > SHARD_BUDGET_S:
+            claimed = _claim(store, now())
+            if claimed is None:
+                break
+            _label(store, scratch, claimed, encode_texts, engine, shard_timeout_s, loop)
+            done += 1
+    finally:
+        loop.close()
     return done
 
 
@@ -72,8 +79,13 @@ def _label(
     claimed: tuple[str, str],
     encode_texts: Callable[[list[str]], list[list[int]]],
     engine: worker.AsyncEngine,
+    shard_timeout_s: float,
+    loop: asyncio.AbstractEventLoop,
 ) -> None:
-    """Label one claimed shard, upload its result, and release the shard and its claim."""
+    """Label one claimed shard, upload its result, and release the shard and its claim.
+
+    A shard over ``shard_timeout_s`` raises, so the job ends and its claim is left to expire.
+    """
     shard, claim = claimed
     local = scratch / "work" / f"{shard}.parquet"
     store.get([(f"work/{shard}.parquet", local)])
@@ -84,7 +96,11 @@ def _label(
         worker.Item(key, text, input_ids)
         for key, text, input_ids in zip(frame["text_sha256"].to_list(), texts, ids, strict=True)
     ]
-    generations = asyncio.run(worker.label(engine, items, window=WINDOW))
+    started = time.monotonic()
+    generations = loop.run_until_complete(
+        asyncio.wait_for(worker.label(engine, items, window=WINDOW), shard_timeout_s)
+    )
+    print(f"shard {shard} labelled: {len(items)} texts in {time.monotonic() - started:.0f} s", flush=True)
     result = scratch / "results" / f"{shard}.parquet"
     result.parent.mkdir(parents=True, exist_ok=True)
     pl.from_dicts([asdict(g) for g in generations], schema_overrides=RESULT_SCHEMA).write_parquet(result)

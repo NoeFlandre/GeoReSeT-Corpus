@@ -1,3 +1,4 @@
+import asyncio
 import shutil
 from pathlib import Path
 
@@ -89,3 +90,38 @@ def test_run_claims_nothing_when_too_little_time_is_left(tmp_path):
     )
     assert done == 0
     assert store.files("work/") == ["work/00000.parquet"]
+
+
+def test_a_shard_over_its_timeout_ends_the_run_and_keeps_its_claim(tmp_path):
+    store = MemoryStore(tmp_path / "bucket")
+    _shard(store, "00000", ["a"])
+    slow = FakeEngine({(1,): completion("x</think>no")}, delays={(1,): 1.0})
+    try:
+        gpu.run(store, tmp_path / "scratch", _encode, slow, now=lambda: 1000.0, shard_timeout_s=0.05)
+    except TimeoutError:
+        pass
+    else:
+        raise AssertionError("a stalled shard must end the run")
+    assert store.files("work/") == ["work/00000.parquet"]
+    assert len(store.files("claims/")) == 1
+
+
+class _LoopRecordingEngine:
+    """Records the event loop of every call: the engine's async state must stay on one loop."""
+
+    def __init__(self, texts):
+        self.loops = []
+        self.inner = _engine(texts)
+
+    async def generate(self, input_ids):
+        self.loops.append(asyncio.get_running_loop())
+        return await self.inner.generate(input_ids)
+
+
+def test_every_shard_of_a_job_runs_on_the_same_event_loop(tmp_path):
+    store = MemoryStore(tmp_path / "bucket")
+    _shard(store, "00000", ["a"])
+    _shard(store, "00001", ["bb"])
+    engine = _LoopRecordingEngine(["a", "bb"])
+    assert gpu.run(store, tmp_path / "scratch", _encode, engine, now=lambda: 1000.0) == 2
+    assert len(engine.loops) == 2 and engine.loops[0] is engine.loops[1]
