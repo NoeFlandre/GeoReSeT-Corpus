@@ -19,7 +19,9 @@ from georeset.label.parse import GEMMA_CLOSE, parse_generation
 from georeset.label.records import RULE_NO_LETTERS
 
 WINDOW = 256  # requests in flight; the engine runs max_running_requests of them at once
-SHARD_BUDGET_S = 30 * 60  # a shard takes about 25 minutes: claim one only when this much time is left
+SHARD_BUDGET_S = 30 * 60  # the job's first shard: claim it only when this much time is left
+BUDGET_MARGIN = 1.3  # later shards: claim one only when this multiple of the job's average shard is left
+MIN_BUDGET_S = 10 * 60  # and never less than this
 SHARD_TIMEOUT_S = 45 * 60  # a shard that takes longer is stalled: its claim expires and another job takes it
 RESULT_SCHEMA = {
     "decision": pl.String,
@@ -62,17 +64,27 @@ def run(
 ) -> int:
     """Claim and label shards until none is left or the deadline is too near; returns how many were done."""
     done = 0
+    durations: list[float] = []  # seconds per shard of this job, so a fast GPU claims into its tail
     loop = asyncio.new_event_loop()  # one loop for the whole job: the engine's async state is bound to it
     try:
-        while deadline is None or deadline - now() > SHARD_BUDGET_S:
+        while deadline is None or deadline - now() > _budget(durations):
             claimed = _claim(store, now())
             if claimed is None:
                 break
+            began = now()
             _label(store, scratch, claimed, encode_texts, engine, shard_timeout_s, loop)
+            durations.append(now() - began)
             done += 1
     finally:
         loop.close()
     return done
+
+
+def _budget(durations: list[float]) -> float:
+    """The time that must be left to claim a shard: the default for the first, then the average."""
+    if not durations:
+        return SHARD_BUDGET_S
+    return max(MIN_BUDGET_S, BUDGET_MARGIN * sum(durations) / len(durations))
 
 
 def _claim(store: Store, started: float) -> tuple[str, str] | None:

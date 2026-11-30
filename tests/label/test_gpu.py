@@ -143,3 +143,26 @@ def test_a_letterless_text_is_decided_no_by_rule():
     from georeset.label import records
 
     assert gpu._decision(records.rule_decided_no("sha", 3)) == {"decision": "no", "failure": None}
+
+
+def test_the_budget_is_the_default_then_the_average_shard_with_a_margin_and_a_floor():
+    assert gpu._budget([]) == gpu.SHARD_BUDGET_S
+    assert gpu._budget([420.0]) == gpu.MIN_BUDGET_S
+    assert gpu._budget([1200.0, 1200.0]) == 1200.0 * gpu.BUDGET_MARGIN
+
+
+def test_a_fast_gpu_claims_more_shards_into_the_tail_of_its_job(tmp_path, monkeypatch):
+    store = MemoryStore(tmp_path / "bucket")
+    for n in range(4):
+        _shard(store, f"0000{n}", ["a"])
+    clock = [0.0]
+
+    def label(store, scratch, claimed, encode_texts, engine, shard_timeout_s, loop):
+        clock[0] += 420.0  # seven minutes per shard
+
+    monkeypatch.setattr(gpu, "_label", label)
+    done = gpu.run(
+        store, tmp_path / "scratch", _encode, _engine(["a"]), now=lambda: clock[0], deadline=1801.0
+    )
+    # the first shard needs 30 minutes left; then 7-minute shards claim while 10 minutes are left
+    assert done == 3
