@@ -87,7 +87,7 @@ def _checks(out: Path) -> dict[str, pl.LazyFrame]:
     vectors = _scan(out, attach.vectors("embeddings")).select("id", "lat", "lon")
     placed = vectors.join(relevant.select("id", "text", "lat", "lon"), on="id", suffix="_text")
     shares = _scan(out, "polygons/eunis").select("polygon_id")
-    polygons = _scan(out, "polygons").select("polygon_id")
+    polygons = _scan(out, "polygons/shapes").select("polygon_id")
     moved = (pl.col("lat") != pl.col("lat_text")) | (pl.col("lon") != pl.col("lon_text"))
     unembedded = relevant.select("text").join(placed.select("text"), on="text", how="anti")
     return {

@@ -69,11 +69,11 @@ def consolidate(folder: Path) -> None:
     SHARDS-th bucket. The buckets are the files named by one hex digit (``decisions-0.parquet`` ... ``-f``).
     """
     decisions = sorted(folder.glob("decisions-[0-9a-f].parquet"))
-    generations = sorted(folder.glob("generations-[0-9a-f].parquet"))
+    generations = sorted((folder / "raw").glob("generations-[0-9a-f].parquet"))
     pl.scan_parquet(decisions).sink_parquet(folder / "decisions.parquet")
     for shard in range(SHARDS):
         name = f"generations-{shard:05d}-of-{SHARDS:05d}.parquet"
-        pl.scan_parquet(generations[shard::SHARDS]).sink_parquet(folder / name)
+        pl.scan_parquet(generations[shard::SHARDS]).sink_parquet(folder / "raw" / name)
     for path in [*decisions, *generations]:
         path.unlink()
 

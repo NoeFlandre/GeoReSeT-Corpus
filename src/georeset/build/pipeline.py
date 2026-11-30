@@ -137,7 +137,7 @@ def build_shards(layout: Layout, workers: int) -> None:
     )  # pragma: no mutate (speed/size only)
     source = pq.ParquetFile(layout.meta / "polygons.parquet")
     batches = (pl.DataFrame(b) for b in source.iter_batches(batch_size=POLYGON_ROW_GROUP))
-    out = layout.out / "polygons"
+    out = layout.out / "polygons" / "shapes"
     total = source.metadata.num_rows
     write_stream(batches, total, out, POLYGONS_PER_SHARD, geometry="geometry")
 

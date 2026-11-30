@@ -97,7 +97,12 @@ def _config(name: str, path: str) -> dict:
 SCENE_CONFIGS = ("scenes", "scene_photos")
 
 
-def configs(partitions: list[tuple[str, str]]) -> list[dict]:
+def polygons_dir(ctx: "Context") -> str:
+    """Where the polygon shapes sit: ``polygons/shapes/`` in the corpus, top-level in the fused dataset."""
+    return "polygons" if ctx.scenes is not None else "polygons/shapes"
+
+
+def configs(partitions: list[tuple[str, str]], polygons: str = "polygons") -> list[dict]:
     """``all`` (default), one per source, one per language, then ``unlabelled`` and ``polygons``."""
     sources = sorted({s for s, _ in partitions})
     languages = sorted({lang for _, lang in partitions})
@@ -106,7 +111,7 @@ def configs(partitions: list[tuple[str, str]]) -> list[dict]:
         *(_config(s, f"data/{s}/*/*.parquet") for s in sources),
         *(_config(lang, f"data/*/{lang}/*.parquet") for lang in languages),
         _config("unlabelled", "unlabelled/*.parquet"),
-        _config("polygons", "polygons/*.parquet"),
+        _config("polygons", f"{polygons}/*.parquet"),
     ]
 
 
@@ -294,7 +299,7 @@ def _front_matter(ctx: Context) -> str:
         "task_categories": ["text-classification"],
         "tags": list(kind.tags),
         "size_categories": [size_category(_total(ctx)["sentences"])],
-        "configs": configs(ctx.partitions) + folder_configs(_folders(ctx)),
+        "configs": configs(ctx.partitions, polygons_dir(ctx)) + folder_configs(_folders(ctx)),
     }
     # JSON is valid YAML: no YAML dependency, no quoting surprises.
     return "\n".join(f"{key}: {json.dumps(value)}" for key, value in meta.items())
@@ -597,6 +602,8 @@ def render(ctx: Context) -> str:
         title=kind.title,
         hero_alt=kind.hero_alt,
         repo_id=ctx.repo_id,
+        polygons_dir=polygons_dir(ctx),
+        polygons_files=_files_cell(f"{polygons_dir(ctx)}/train-*.parquet"),
         sentences=fmt(total["sentences"]),
         polygons=fmt(ctx.polygons),
         languages=fmt(len(languages)),

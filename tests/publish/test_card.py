@@ -31,6 +31,10 @@ def test_configs_cover_sources_languages_and_extras():
     assert configs[1]["data_files"][0]["path"] == "data/website/*/*.parquet"
     assert configs[4]["data_files"][0]["path"] == "data/*/fra_Latn/*.parquet"
     assert configs[-1]["data_files"][0]["path"] == "polygons/*.parquet"
+    assert (
+        card.configs(partitions, "polygons/shapes")[-1]["data_files"][0]["path"]
+        == "polygons/shapes/*.parquet"
+    )
 
 
 def test_folder_configs():

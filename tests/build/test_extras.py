@@ -127,7 +127,7 @@ def _release(out, *, vectors=None, shares=None):
             }
         ),
     )
-    _write(out / "polygons", pl.DataFrame({"polygon_id": ["way/1", "way/2"]}))
+    _write(out / "polygons" / "shapes", pl.DataFrame({"polygon_id": ["way/1", "way/2"]}))
     default = {"id": ["a", "c"], "lat": [1.0, 2.0], "lon": [4.0, 5.0]}
     _write(out / attach.vectors("embeddings"), pl.DataFrame(vectors or default))
     _write(out / "polygons" / "eunis", pl.DataFrame(shares or {"polygon_id": ["way/1", "way/2"]}))
@@ -182,7 +182,7 @@ def test_check_scans_each_folder_by_its_exact_name(tmp_path, monkeypatch):
         "data/*/*/*.parquet",
         f"{attach.vectors('embeddings')}/*.parquet",
         "polygons/eunis/*.parquet",
-        "polygons/*.parquet",
+        "polygons/shapes/*.parquet",
     }
 
 

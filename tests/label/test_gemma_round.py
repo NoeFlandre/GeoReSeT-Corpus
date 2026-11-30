@@ -34,7 +34,7 @@ CARD = (
     "configs:\n- config_name: embeddings_en\n"
     '  data_files: [{"split": "train", "path": "x"}]\n'
     "- config_name: generations-lfm25-dspark-p2fb4856\n"
-    '  data_files: [{"split": "train", "path": "labels/lfm25-dspark-p2fb4856/generations-*.parquet"}]}]\n'
+    '  data_files: [{"split": "train", "path": "labels/lfm25-dspark-p2fb4856/raw/generations-*.parquet"}]}]\n'
     "## Labels\n\nlabels text\n\n## Sentences\n"
 )
 

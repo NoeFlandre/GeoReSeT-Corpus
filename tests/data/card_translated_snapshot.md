@@ -5,7 +5,7 @@ language: ["fra"]
 task_categories: ["text-classification"]
 tags: ["openstreetmap", "land-use", "land-cover", "geospatial", "multilingual"]
 size_categories: ["n<1K"]
-configs: [{"config_name": "all", "data_files": [{"split": "train", "path": "data/*/*/*.parquet"}], "default": true}, {"config_name": "wikipedia", "data_files": [{"split": "train", "path": "data/wikipedia/*/*.parquet"}]}, {"config_name": "fra_Latn", "data_files": [{"split": "train", "path": "data/*/fra_Latn/*.parquet"}]}, {"config_name": "unlabelled", "data_files": [{"split": "train", "path": "unlabelled/*.parquet"}]}, {"config_name": "polygons", "data_files": [{"split": "train", "path": "polygons/*.parquet"}]}]
+configs: [{"config_name": "all", "data_files": [{"split": "train", "path": "data/*/*/*.parquet"}], "default": true}, {"config_name": "wikipedia", "data_files": [{"split": "train", "path": "data/wikipedia/*/*.parquet"}]}, {"config_name": "fra_Latn", "data_files": [{"split": "train", "path": "data/*/fra_Latn/*.parquet"}]}, {"config_name": "unlabelled", "data_files": [{"split": "train", "path": "unlabelled/*.parquet"}]}, {"config_name": "polygons", "data_files": [{"split": "train", "path": "polygons/shapes/*.parquet"}]}]
 ---
 
 ![GeoReSeT: collect texts linked to OpenStreetMap polygons, filter them by land-use relevance, link sentences back to polygons](assets/hero.png)
@@ -38,7 +38,7 @@ Join sentences to polygon shapes with DuckDB, reading only what the query needs:
 ```sql
 SELECT s.text, s.landuse, p.osm_tag, p.geometry
 FROM 'hf://datasets/me/data/data/wikipedia/*/*.parquet' s
-JOIN 'hf://datasets/me/data/polygons/*.parquet' p ON p.polygon_id = s.polygon_ids[1]
+JOIN 'hf://datasets/me/data/polygons/shapes/*.parquet' p ON p.polygon_id = s.polygon_ids[1]
 WHERE s.region = 'afghanistan' AND s.landuse;
 ```
 
@@ -154,7 +154,7 @@ The model was chosen on [`llms-xx-to-en-translation`](https://huggingface.co/dat
 ```
 data/<source>/<language>/train-*.parquet   labelled sentences, sorted by region
 unlabelled/train-*.parquet                 sentences without a label (see above)
-polygons/train-*.parquet                   polygon shapes (GeoParquet)
+polygons/shapes/train-*.parquet             polygon shapes (GeoParquet)
 ```
 
 Configs: `all` (default), one per source, one per language, `unlabelled`, `polygons`.

@@ -109,12 +109,12 @@ def _write_round(  # pragma: no cover
     out: Path, found: rounds.Round, corpus_buckets: Path, gen_buckets: Path
 ) -> None:
     folder = out / "labels" / found.name
-    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "raw").mkdir(parents=True, exist_ok=True)
     totals = dict.fromkeys(TOTALS, 0)
     for bucket in partition.BUCKETS:
         decisions, raws, agreed = partition.join_bucket(bucket, corpus_buckets, gen_buckets)
         decisions.write_parquet(folder / f"decisions-{bucket}.parquet")
-        raws.write_parquet(folder / f"generations-{bucket}.parquet")
+        raws.write_parquet(folder / "raw" / f"generations-{bucket}.parquet")
         totals = {key: totals[key] + agreed[key] for key in TOTALS}
     partition.consolidate(folder)
     (folder / "agreement.json").write_text(json.dumps(totals, indent=2) + "\n", encoding="utf-8")

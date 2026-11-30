@@ -218,7 +218,7 @@ The `scenes` config has one row per description: `scene_id`, `text`, `visual_des
 ```
 data/<source>/<language>/train-*.parquet   labelled sentences, sorted by region
 unlabelled/train-*.parquet                 sentences without a label (see above)
-polygons/train-*.parquet                   polygon shapes (GeoParquet)
+polygons/train-*.parquet                    polygon shapes (GeoParquet)
 scenes/train-*.parquet                     scene descriptions, one row per scene
 scene_photos/train-*.parquet               one row per photo, with its scene's text and label
 embeddings/train-*.parquet                 relevant sentences, one vector each (see [Methodology](#methodology))

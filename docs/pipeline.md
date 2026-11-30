@@ -52,15 +52,15 @@ Its name is the model slug and the prompt's sha256, e.g. `lfm25-dspark-p2fb4856`
 ```
 labels/rounds.json                         the registry: each round's configuration and code commits
 labels/<round>/decisions.parquet           id, text_sha256, decision (yes / no / failed), failure
-labels/<round>/generations-*.parquet       group, text_sha256, raw_output, finish_reason, truncated (4 shards)
+labels/<round>/raw/generations-*.parquet   group, text_sha256, raw_output, finish_reason, truncated (4 shards)
 labels/<round>/agreement.json              the parser's agreement with the round's decisions
 labels/<round>/embeddings/                 the relevant sentences' vectors (the Fused build's embeddings, copied)
 labels/<round>/embeddings_en/              the English translations' vectors, one per distinct text_en
 ```
 
 Everything that depends on a round's relevant sentences lives in that round's folder, so a second round adds a
-folder without touching the first. The label-free folders stay at the top: `data/`, `unlabelled/`, `polygons/` (with its EUNIS
-shares in `polygons/eunis/`), `assets/`.
+folder without touching the first. The label-free folders stay at the top: `data/`, `unlabelled/`, `polygons/` (shapes in
+`polygons/shapes/`, EUNIS shares in `polygons/eunis/`), `assets/`.
 
 A row's label is its `decision` in a round, joined on `id`. The build works in 16 buckets (the first hex digit of
 `text_sha256`) and publishes decisions as one file and generations in four shards.

@@ -11,7 +11,7 @@ def test_end_to_end(layout):
     assert sorted(str(p.relative_to(out)) for p in out.rglob("*.parquet")) == [
         "data/website/eng_Latn/train-00000-of-00001.parquet",
         "data/wikipedia/fra_Latn/train-00000-of-00001.parquet",
-        "polygons/train-00000-of-00001.parquet",
+        "polygons/shapes/train-00000-of-00001.parquet",
         "unlabelled/train-00000-of-00001.parquet",
     ]
     wiki = pl.read_parquet(out / "data/wikipedia")
@@ -19,7 +19,7 @@ def test_end_to_end(layout):
     assert wiki["region"].to_list() == ["centro", "centro"]
     assert wiki["polygon_ids"].to_list() == [["way/1"], ["way/1"]]
     assert pl.read_parquet(out / "unlabelled").height == 1
-    polygons = pl.read_parquet(out / "polygons").sort("polygon_id")
+    polygons = pl.read_parquet(out / "polygons" / "shapes").sort("polygon_id")
     assert polygons["region"].to_list() == ["centro", "italy", "italy"]
     assert polygons["name"].to_list() == [
         "centro-latest",
@@ -65,7 +65,11 @@ def test_large_partition_is_sorted_across_chunks(layout, monkeypatch):
     build_all(layout)
     shards = sorted((layout.out / "data/wikipedia/fra_Latn").iterdir())
     assert len(shards) == 2
-    assert pl.read_parquet(layout.out / "polygons")["polygon_id"].to_list() == ["way/1", "way/2", "way/3"]
+    assert pl.read_parquet(layout.out / "polygons" / "shapes")["polygon_id"].to_list() == [
+        "way/1",
+        "way/2",
+        "way/3",
+    ]
 
 
 @pytest.mark.parametrize("chunk_rows", [1, 100])
@@ -107,11 +111,11 @@ def test_rows_leave_a_done_marker_and_polygons_are_geoparquet_sorted(layout, mon
         "wiki__centro-latest",
         "wiki__italy-latest",
     ]
-    shards = sorted((layout.out / "polygons").iterdir())
+    shards = sorted((layout.out / "polygons" / "shapes").iterdir())
     assert [s.name for s in shards] == ["train-00000-of-00002.parquet", "train-00001-of-00002.parquet"]
     assert json.loads(pq.read_schema(shards[0]).metadata[b"geo"])["primary_column"] == "geometry"
     assert pq.ParquetFile(shards[0]).metadata.num_row_groups == 2
-    polygons = pl.read_parquet(layout.out / "polygons")
+    polygons = pl.read_parquet(layout.out / "polygons" / "shapes")
     assert polygons.select("region", "polygon_id").rows() == [
         ("centro", "way/1"),
         ("italy", "way/2"),

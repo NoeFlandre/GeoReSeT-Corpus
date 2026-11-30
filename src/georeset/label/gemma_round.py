@@ -47,7 +47,7 @@ def agreement(gemma: pl.DataFrame, lfm: pl.DataFrame) -> dict[str, int]:
     }
 
 
-LFM_GENERATIONS_PATH = '"path": "labels/lfm25-dspark-p2fb4856/generations-*.parquet"}]}]'
+LFM_GENERATIONS_PATH = '"path": "labels/lfm25-dspark-p2fb4856/raw/generations-*.parquet"}]}]'
 LABELS_ANCHOR = "## Sentences\n"
 
 
@@ -60,7 +60,7 @@ def card(text: str, stats: dict[str, int]) -> str:
         f'{{"config_name": "labels-{ROUND}", "data_files": [{{"split": "train", '
         f'"path": "labels/{ROUND}/decisions.parquet"}}]}}, '
         f'{{"config_name": "generations-{ROUND}", "data_files": [{{"split": "train", '
-        f'"path": "labels/{ROUND}/generations-*.parquet"}}]}}]'
+        f'"path": "labels/{ROUND}/raw/generations-*.parquet"}}]}}]'
     )
     text = text.replace(LFM_GENERATIONS_PATH, configs)
     paragraph = (
@@ -69,7 +69,7 @@ def card(text: str, stats: dict[str, int]) -> str:
         f"sampling at temperature 1.0 (top_p 0.95, top_k 64). Its decision agrees with the first round on "
         f"{stats['agree']:,} of {stats['usable']:,} rows where both give yes or no. The table is "
         f"`labels/{ROUND}/decisions.parquet`; the raw outputs are in "
-        f"`labels/{ROUND}/generations-*.parquet`.\n\n"
+        f"`labels/{ROUND}/raw/generations-*.parquet`.\n\n"
     )
     return text.replace(LABELS_ANCHOR, paragraph + LABELS_ANCHOR)
 

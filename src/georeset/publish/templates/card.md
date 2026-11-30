@@ -32,7 +32,7 @@ Join sentences to polygon shapes with DuckDB, reading only what the query needs:
 ```sql
 SELECT s.text, s.landuse, p.osm_tag, p.geometry
 FROM 'hf://datasets/$repo_id/data/wikipedia/*/*.parquet' s
-JOIN 'hf://datasets/$repo_id/polygons/*.parquet' p ON p.polygon_id = s.polygon_ids[1]
+JOIN 'hf://datasets/$repo_id/$polygons_dir/*.parquet' p ON p.polygon_id = s.polygon_ids[1]
 WHERE s.region = 'afghanistan' AND s.landuse;
 ```
 $scenes_quickstart$translation_quickstart
@@ -109,7 +109,7 @@ $pca_section$scenes_section$translation_section$extras_section
 ```
 data/<source>/<language>/train-*.parquet   labelled sentences, sorted by region
 unlabelled/train-*.parquet                 sentences without a label (see above)
-polygons/train-*.parquet                   polygon shapes (GeoParquet)$scenes_files$themes_files$extras_files$english_files
+$polygons_files polygon shapes (GeoParquet)$scenes_files$themes_files$extras_files$english_files
 ```
 
 Configs: `all` (default), one per source, one per language, `unlabelled`, `polygons`$scenes_configs$themes_configs$extras_configs$english_configs.$translation_files

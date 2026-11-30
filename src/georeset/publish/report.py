@@ -134,7 +134,7 @@ def build_card(layout: Layout, repo_id: str, code_url: str) -> Path:
     data = attach.landuse(pl.scan_parquet(layout.out / "data" / "*" / "*" / "*.parquet"), layout.out)
     draw_maps(data, layout.out)
     figures.language_bars(stats.top_languages(data, TOP_LANGUAGES), layout.out / "assets" / "languages.png")
-    polygons = pl.scan_parquet(layout.out / "polygons" / "*.parquet")
+    polygons = pl.scan_parquet(layout.out / "polygons" / "shapes" / "*.parquet")
     context = card.Context(
         repo_id=repo_id,
         by_source=stats.by_source(data),
