@@ -10,6 +10,7 @@ import pyarrow.parquet as pq
 import pytest
 
 from georeset import embedding
+from georeset.label import attach
 
 
 def _rows():
@@ -137,7 +138,7 @@ def test_fetch_gets_the_release_its_context_and_the_vectors(bucket, tmp_path, mo
         ("snapshot", embedding.REPO, rev, out, ["embeddings/*", "polygons_labels_shares/*"]),
         ("context", work),
     ]
-    folder = out / "embeddings_en"
+    folder = out / attach.vectors("embeddings_en")
     assert sorted(p.name for p in folder.iterdir()) == [
         "train-00000-of-00002.parquet",
         "train-00001-of-00002.parquet",
@@ -154,8 +155,8 @@ def _release(out, vectors):
     data = out / "data" / "wikipedia" / "fra_Latn"
     data.mkdir(parents=True)
     _rows().write_parquet(data / "train-0.parquet")
-    (out / "embeddings_en").mkdir()
-    _vectors(vectors).write_parquet(out / "embeddings_en" / "train-0.parquet")
+    (out / attach.vectors("embeddings_en")).mkdir(parents=True)
+    _vectors(vectors).write_parquet(out / attach.vectors("embeddings_en") / "train-0.parquet")
     return out
 
 
@@ -199,7 +200,10 @@ def test_check_scans_each_folder_by_its_exact_name(tmp_path, monkeypatch):
     scanned, scan = [], pl.scan_parquet
     monkeypatch.setattr(embedding.pl, "scan_parquet", lambda path: scanned.append(path) or scan(path))
     embedding.check(out)
-    assert {str(p.relative_to(out)) for p in scanned} == {"data/*/*/*.parquet", "embeddings_en/*.parquet"}
+    assert {str(p.relative_to(out)) for p in scanned} == {
+        "data/*/*/*.parquet",
+        f"{attach.vectors('embeddings_en')}/*.parquet",
+    }
 
 
 def test_assemble_refuses_vectors_that_do_not_fit(tmp_path, monkeypatch):

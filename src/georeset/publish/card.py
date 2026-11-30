@@ -6,10 +6,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from importlib.resources import files
 from importlib.resources.abc import Traversable
+from pathlib import PurePosixPath
 from string import Template
 
 import polars as pl
 
+from georeset.label import attach
 from georeset.normalize.languages import UNDETERMINED
 from georeset.publish import geo
 from georeset.sources import scenes as scenes_source
@@ -108,9 +110,9 @@ def configs(partitions: list[tuple[str, str]]) -> list[dict]:
     ]
 
 
-def folder_configs(names: tuple[str, ...]) -> list[dict]:
-    """One config per top-level folder."""
-    return [_config(name, f"{name}/*.parquet") for name in names]
+def folder_configs(paths: tuple[str, ...]) -> list[dict]:
+    """One config per folder, named by its last segment (``labels/<round>/embeddings`` is ``embeddings``)."""
+    return [_config(PurePosixPath(path).name, f"{path}/*.parquet") for path in paths]
 
 
 _SIZES = [
@@ -260,11 +262,26 @@ def flavor(ctx: Context) -> Flavor:
     return PLAIN if ctx.scenes is None else FUSED
 
 
+def vectors_path(ctx: Context, folder: str) -> str:
+    """Where a folder of vectors sits in the repo: the corpus keeps its vectors under its labelling round."""
+    return folder if ctx.scenes is not None else attach.vectors(folder)
+
+
+def copied_path(ctx: Context, folder: str) -> str:
+    """Where a folder copied from the fused dataset sits in the corpus: its vectors under the labelling round,
+    the EUNIS shares under ``polygons/``; the fused dataset itself keeps the names it has."""
+    if ctx.scenes is not None:
+        return folder
+    if folder == "embeddings":
+        return attach.vectors(folder)
+    return "polygons/eunis"
+
+
 def _folders(ctx: Context) -> tuple[str, ...]:
     """Folders beyond the corpus' own: scenes, each PCA's vectors, copied and English folders, once each."""
-    pca = (themes.corpus.folder for themes in ctx.themes)
-    copied = EXTRAS_FOLDERS if ctx.extras else ()
-    english = ("embeddings_en",) if ctx.english else ()
+    pca = (vectors_path(ctx, themes.corpus.folder) for themes in ctx.themes)
+    copied = tuple(copied_path(ctx, folder) for folder in EXTRAS_FOLDERS) if ctx.extras else ()
+    english = (vectors_path(ctx, "embeddings_en"),) if ctx.english else ()
     return tuple(dict.fromkeys((*flavor(ctx).folders, *pca, *copied, *english)))
 
 
@@ -355,8 +372,14 @@ _THEME_JOINS = {"method": "\n"}
 _FILES_COLUMN = 43
 
 
+def _files_cell(path: str) -> str:
+    """A file line's path, padded to the column of its description (one space when the path is longer)."""
+    return path.ljust(_FILES_COLUMN) if len(path) < _FILES_COLUMN else path + " "
+
+
 def _theme_values(ctx: Context, themes: Themes, step: int) -> dict[str, str]:
     corpus = themes.corpus
+    folder = vectors_path(ctx, corpus.folder)
     return {
         "themes_model": themes.model,
         "themes_prompt": themes.prompt.replace("\n", "\\n"),
@@ -369,7 +392,7 @@ def _theme_values(ctx: Context, themes: Themes, step: int) -> dict[str, str]:
         "themes_placement": corpus.placement,
         "themes_resolution": str(geo.CELL_RESOLUTION),
         "themes_folder": corpus.folder,
-        "themes_files": f"{corpus.folder}/train-*.parquet".ljust(_FILES_COLUMN),
+        "themes_files": _files_cell(f"{folder}/train-*.parquet"),
         "themes_suffix": corpus.suffix,
         "themes_legend": legend(themes),
         "themes_step": str(step),
@@ -451,10 +474,13 @@ def extras_parts(ctx: Context) -> dict[str, str]:
         return dict.fromkeys(EXTRAS_PARTS, "")
     extras = ctx.extras
     ((repo, rev),) = extras.fused.items()
+    shares = copied_path(ctx, "polygons_labels_shares")
     values = {
         "labelled": fmt(extras.labelled),
         "polygons": fmt(ctx.polygons),
         "fused": pinned(repo, rev),
+        "shares_path": shares,
+        "shares_name": PurePosixPath(shares).name,
     }
     return _fill(EXTRAS_TEMPLATE, values)
 
@@ -481,6 +507,7 @@ def english_parts(ctx: Context) -> dict[str, str]:
         "tokens": fmt(english.tokens),
         "code_url": ctx.code_url,
         "step": str(english_step(ctx)),
+        "english_path": vectors_path(ctx, "embeddings_en"),
     }
     return _fill(ENGLISH_TEMPLATE, values)
 

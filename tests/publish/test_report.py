@@ -3,6 +3,7 @@ import json
 from conftest import build_all
 from huggingface_hub import DatasetCard
 
+from georeset.label import attach
 from georeset.publish import report
 
 
@@ -131,10 +132,10 @@ def test_extras_context_counts_the_eunis_labels(tmp_path, monkeypatch):
 
     out, work = tmp_path / "out", tmp_path / "work"
     assert report.extras_context(out, work) is None
-    (out / "polygons_labels_shares").mkdir(parents=True)
+    (out / "polygons" / "eunis").mkdir(parents=True)
     pl.DataFrame(
         {"polygon_id": ["way/1", "way/2", "way/3"], "max_eunis_share_code": ["T1", None, "C1"]}
-    ).write_parquet(out / "polygons_labels_shares" / "train-0.parquet")
+    ).write_parquet(out / "polygons" / "eunis" / "train-0.parquet")
     work.mkdir()
     (work / "fused.json").write_text(json.dumps({"me/fused": "f" * 40}))
     assert report.extras_context(out, work) == report.card.Extras(labelled=2, fused={"me/fused": "f" * 40})
@@ -146,11 +147,11 @@ def test_build_card_adds_the_copied_folders(layout):
     build_all(layout)
     (layout.work / "revisions.json").write_text(json.dumps({"me/up": "abcdef123"}))
     (layout.work / "fused.json").write_text(json.dumps({"me/fused": "f" * 40}))
-    for folder in ("embeddings", "polygons_labels_shares"):
-        (layout.out / folder).mkdir()
-    pl.DataFrame({"id": ["a"]}).write_parquet(layout.out / "embeddings" / "train-0.parquet")
+    for folder in (attach.vectors("embeddings"), "polygons/eunis"):
+        (layout.out / folder).mkdir(parents=True)
+    pl.DataFrame({"id": ["a"]}).write_parquet(layout.out / attach.vectors("embeddings") / "train-0.parquet")
     pl.DataFrame({"polygon_id": ["way/1"], "max_eunis_share_code": ["T1"]}).write_parquet(
-        layout.out / "polygons_labels_shares" / "train-0.parquet"
+        layout.out / "polygons" / "eunis" / "train-0.parquet"
     )
     text = report.build_card(layout, "me/data", "https://github.com/me/code").read_text()
     assert "## EUNIS labels" in text
@@ -162,14 +163,14 @@ def test_english_context_counts_the_vectors(tmp_path, monkeypatch):
 
     out = tmp_path / "out"
     assert report.english_context(out) is None
-    (out / "embeddings_en").mkdir(parents=True)
-    pl.DataFrame({"id": ["a", "b"]}).write_parquet(out / "embeddings_en" / "train-0.parquet")
+    (out / attach.vectors("embeddings_en")).mkdir(parents=True)
+    pl.DataFrame({"id": ["a", "b"]}).write_parquet(out / attach.vectors("embeddings_en") / "train-0.parquet")
     scanned, scan = [], pl.scan_parquet
     monkeypatch.setattr(pl, "scan_parquet", lambda path: scanned.append(path) or scan(path))
     assert report.english_context(out) == report.card.English(
         embedded=2, model=report.themes.MODEL, prompt=report.themes.PROMPT, tokens=512
     )
-    assert [str(p.relative_to(out)) for p in scanned] == ["embeddings_en/*.parquet"]
+    assert [str(p.relative_to(out)) for p in scanned] == [f"{attach.vectors('embeddings_en')}/*.parquet"]
 
 
 def test_build_card_adds_the_english_vectors(layout):
@@ -177,7 +178,9 @@ def test_build_card_adds_the_english_vectors(layout):
 
     build_all(layout)
     (layout.work / "revisions.json").write_text(json.dumps({"me/up": "abcdef123"}))
-    (layout.out / "embeddings_en").mkdir()
-    pl.DataFrame({"id": ["a"]}).write_parquet(layout.out / "embeddings_en" / "train-0.parquet")
+    (layout.out / attach.vectors("embeddings_en")).mkdir(parents=True)
+    pl.DataFrame({"id": ["a"]}).write_parquet(
+        layout.out / attach.vectors("embeddings_en") / "train-0.parquet"
+    )
     text = report.build_card(layout, "me/data", "https://github.com/me/code").read_text()
     assert "7. **Embeddings of the English translations.** The 1 distinct" in text

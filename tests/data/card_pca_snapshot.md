@@ -5,7 +5,7 @@ language: ["fra"]
 task_categories: ["text-classification"]
 tags: ["openstreetmap", "land-use", "land-cover", "geospatial", "multilingual"]
 size_categories: ["n<1K"]
-configs: [{"config_name": "all", "data_files": [{"split": "train", "path": "data/*/*/*.parquet"}], "default": true}, {"config_name": "wikipedia", "data_files": [{"split": "train", "path": "data/wikipedia/*/*.parquet"}]}, {"config_name": "fra_Latn", "data_files": [{"split": "train", "path": "data/*/fra_Latn/*.parquet"}]}, {"config_name": "unlabelled", "data_files": [{"split": "train", "path": "unlabelled/*.parquet"}]}, {"config_name": "polygons", "data_files": [{"split": "train", "path": "polygons/*.parquet"}]}, {"config_name": "embeddings", "data_files": [{"split": "train", "path": "embeddings/*.parquet"}]}]
+configs: [{"config_name": "all", "data_files": [{"split": "train", "path": "data/*/*/*.parquet"}], "default": true}, {"config_name": "wikipedia", "data_files": [{"split": "train", "path": "data/wikipedia/*/*.parquet"}]}, {"config_name": "fra_Latn", "data_files": [{"split": "train", "path": "data/*/fra_Latn/*.parquet"}]}, {"config_name": "unlabelled", "data_files": [{"split": "train", "path": "unlabelled/*.parquet"}]}, {"config_name": "polygons", "data_files": [{"split": "train", "path": "polygons/*.parquet"}]}, {"config_name": "embeddings", "data_files": [{"split": "train", "path": "labels/lfm25-dspark-p2fb4856/embeddings/*.parquet"}]}]
 ---
 
 ![GeoReSeT: collect texts linked to OpenStreetMap polygons, filter them by land-use relevance, link sentences back to polygons](assets/hero.png)
@@ -175,7 +175,7 @@ Each axis on its own:
 data/<source>/<language>/train-*.parquet   labelled sentences, sorted by region
 unlabelled/train-*.parquet                 sentences without a label (see above)
 polygons/train-*.parquet                   polygon shapes (GeoParquet)
-embeddings/train-*.parquet                 relevant sentences, one vector each (see [Methodology](#methodology))
+labels/lfm25-dspark-p2fb4856/embeddings/train-*.parquet relevant sentences, one vector each (see [Methodology](#methodology))
 ```
 
 Configs: `all` (default), one per source, one per language, `unlabelled`, `polygons`, `embeddings`.

@@ -4,6 +4,7 @@ import polars as pl
 
 from georeset import pca
 from georeset.embedding import ROWS_PER_SHARD
+from georeset.label import attach
 from georeset.publish import themes
 
 
@@ -18,8 +19,8 @@ def test_pools_pair_each_sentence_shard_with_its_vectors_and_language(tmp_path):
     landuse = [Path("s/a.parquet"), Path("s/b.parquet")]
     translated = [Path("t/0.parquet")]
     vectors = tmp_path / "v"
-    _shards(vectors / "embeddings", ["train-a.parquet", "train-b.parquet"])
-    _shards(vectors / "embeddings_en", ["train-0.parquet"])
+    _shards(vectors / attach.vectors("embeddings"), ["train-a.parquet", "train-b.parquet"])
+    _shards(vectors / attach.vectors("embeddings_en"), ["train-0.parquet"])
     (landuse_pool, translated_pool) = pca.pools(landuse, translated, vectors)
     assert landuse_pool[:2] == ("landuse", landuse)
     assert landuse_pool[3] == ["", ""]

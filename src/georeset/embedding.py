@@ -26,13 +26,14 @@ from georeset import hub, workqueue
 from georeset.build import extras, fuse
 from georeset.label import attach
 from georeset.publish import themes
+from georeset.publish.card import EXTRAS_FOLDERS
 from georeset.translate.store import Bucket
 
 BUCKET = "NoeFlandre/georeset-embeddings"
 REPO = extras.REPO
 RELEASE, NEXT_RELEASE = "v1.2", "v1.3"
 FOLDER = "embeddings_en"
-RELEASE_FOLDERS = (*fuse.CORPUS_FOLDERS, *extras.EXTRAS_FOLDERS)
+RELEASE_FOLDERS = (*fuse.CORPUS_FOLDERS, *EXTRAS_FOLDERS)
 ROWS_PER_SHARD = 50_000  # a few minutes on one GPU
 BATCH = 256
 MEMORY_GB = 16
@@ -131,16 +132,16 @@ def fetch(out: Path, work_dir: Path, bucket: Bucket) -> None:
     """The release and its card context, then the vectors as ``out/embeddings_en``."""
     if bucket.files("work/"):
         raise RuntimeError("work shards are left: embedding is not finished")
-    extras.fetch_release(out, work_dir, RELEASE, extras.EXTRAS_FOLDERS)
+    extras.fetch_release(out, work_dir, RELEASE, EXTRAS_FOLDERS)
     pairs = result_names(bucket.files("results/"))
-    bucket.get([(path, out / FOLDER / name) for path, name in pairs])
+    bucket.get([(path, out / attach.vectors(FOLDER) / name) for path, name in pairs])
 
 
 def _checks(out: Path) -> dict[str, pl.LazyFrame]:
     """Each check of ``embeddings_en`` against the release, as a count of the rows that fail it."""
     data = attach.landuse(pl.scan_parquet(out / "data" / "*" / "*" / "*.parquet"), out)
     translated = data.filter(pl.col("landuse") & (pl.col("translation") == "nllb"))
-    vectors = pl.scan_parquet(out / FOLDER / "*.parquet").select("id", "lat", "lon")
+    vectors = pl.scan_parquet(out / attach.vectors(FOLDER) / "*.parquet").select("id", "lat", "lon")
     placed = vectors.join(translated.select("id", "text_en", "lat", "lon"), on="id", suffix="_row")
     moved = (pl.col("lat") != pl.col("lat_row")) | (pl.col("lon") != pl.col("lon_row"))
     missing = translated.select("text_en").join(placed.select("text_en"), on="text_en", how="anti")

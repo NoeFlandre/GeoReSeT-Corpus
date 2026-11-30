@@ -5,6 +5,7 @@ import polars as pl
 import pytest
 
 from georeset.build import extras
+from georeset.label import attach
 
 CARD = "7 sentences were translated into English with NLLB (1,234 distinct texts from 3 source languages)."
 
@@ -35,14 +36,22 @@ def test_fetch_pins_the_release_and_the_fused_folders(tmp_path, monkeypatch):
     monkeypatch.setattr(extras.fuse, "fetch_corpus", fetch_corpus)
     monkeypatch.setattr(extras.hub, "revision_of", lambda repo, ref: f"{repo}@{ref}")
     monkeypatch.setattr(extras.hub, "revision", {extras.FUSED_REPO: "f" * 40}.get)
-    monkeypatch.setattr(extras.hub, "snapshot", lambda *a: calls.append(("snapshot", *a)))
+
+    def snapshot(repo, rev, dest, patterns):
+        calls.append(("snapshot", repo, rev, dest, patterns))
+        if patterns == ["polygons_labels_shares/*"]:
+            (dest / "polygons_labels_shares").mkdir(parents=True)
+
+    monkeypatch.setattr(extras.hub, "snapshot", snapshot)
     extras.fetch(out, work)
     assert calls == [
         ("corpus", extras.REPO, f"{extras.REPO}@v1.1", out, work),
-        ("snapshot", extras.FUSED_REPO, "f" * 40, out, ["embeddings/*", "polygons_labels_shares/*"]),
+        ("snapshot", extras.FUSED_REPO, "f" * 40, work / "fused", ["polygons_labels_shares/*"]),
+        ("snapshot", extras.FUSED_REPO, "f" * 40, out / attach.vectors(""), ["embeddings/*"]),
     ]
     assert sorted(p.name for p in work.iterdir()) == [
         "corpus",
+        "fused",
         "fused.json",
         "revisions.json",
         "translation.json",
@@ -87,7 +96,12 @@ def test_fetch_reads_the_release_card_by_its_exact_name(tmp_path, monkeypatch):
     monkeypatch.setattr(extras.fuse, "fetch_corpus", fetch_corpus)
     monkeypatch.setattr(extras.hub, "revision_of", lambda repo, ref: "r")
     monkeypatch.setattr(extras.hub, "revision", lambda repo: "f")
-    monkeypatch.setattr(extras.hub, "snapshot", lambda *a: None)
+
+    def snapshot(repo, rev, dest, patterns):
+        if patterns == ["polygons_labels_shares/*"]:
+            (dest / "polygons_labels_shares").mkdir(parents=True)
+
+    monkeypatch.setattr(extras.hub, "snapshot", snapshot)
     read, read_text = [], Path.read_text
     monkeypatch.setattr(Path, "read_text", lambda self: read.append(self) or read_text(self))
     extras.fetch(tmp_path / "out", tmp_path / "work")
@@ -115,8 +129,8 @@ def _release(out, *, vectors=None, shares=None):
     )
     _write(out / "polygons", pl.DataFrame({"polygon_id": ["way/1", "way/2"]}))
     default = {"id": ["a", "c"], "lat": [1.0, 2.0], "lon": [4.0, 5.0]}
-    _write(out / "embeddings", pl.DataFrame(vectors or default))
-    _write(out / "polygons_labels_shares", pl.DataFrame(shares or {"polygon_id": ["way/1", "way/2"]}))
+    _write(out / attach.vectors("embeddings"), pl.DataFrame(vectors or default))
+    _write(out / "polygons" / "eunis", pl.DataFrame(shares or {"polygon_id": ["way/1", "way/2"]}))
     return out
 
 
@@ -166,8 +180,8 @@ def test_check_scans_each_folder_by_its_exact_name(tmp_path, monkeypatch):
     extras.check(out)
     assert {str(p.relative_to(out)) for p in scanned} == {
         "data/*/*/*.parquet",
-        "embeddings/*.parquet",
-        "polygons_labels_shares/*.parquet",
+        f"{attach.vectors('embeddings')}/*.parquet",
+        "polygons/eunis/*.parquet",
         "polygons/*.parquet",
     }
 

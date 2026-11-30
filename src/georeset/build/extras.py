@@ -1,11 +1,14 @@
 """Add the fused dataset's sentence embeddings and polygon EUNIS label shares to the corpus' latest release.
 
+The sentence embeddings go under the labelling round they were computed for (``labels/<round>/embeddings``).
+
 The folders are copied as they are, checked against the release, and proposed in a pull request with the
 new card; the release's own files are left out of it, unchanged.
 """
 
 import json
 import re
+import shutil
 from pathlib import Path
 
 import polars as pl
@@ -13,7 +16,6 @@ import polars as pl
 from georeset import hub
 from georeset.build import fuse
 from georeset.label import attach
-from georeset.publish.card import EXTRAS_FOLDERS
 from georeset.translate import models, route
 
 REPO = "NoeFlandre/GeoReSeT-Corpus"
@@ -61,10 +63,15 @@ def fetch_release(out: Path, work: Path, release: str, folders: tuple[str, ...] 
 
 
 def fetch(out: Path, work: Path) -> None:
-    """The release and fused folders into ``out``; their pins and the translation summary into ``work``."""
+    """The release and fused folders into ``out``: the fused vectors under the labelling round; their pins and
+    the translation summary into ``work``."""
     fetch_release(out, work, RELEASE)
     fused = hub.revision(FUSED_REPO)
-    hub.snapshot(FUSED_REPO, fused, out, [f"{folder}/*" for folder in EXTRAS_FOLDERS])
+    hub.snapshot(FUSED_REPO, fused, work / "fused", ["polygons_labels_shares/*"])
+    target = out / "polygons" / "eunis"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.move(str(work / "fused" / "polygons_labels_shares"), str(target))
+    hub.snapshot(FUSED_REPO, fused, out / attach.vectors(""), ["embeddings/*"])
     _write(work / "fused.json", {FUSED_REPO: fused})
 
 
@@ -77,9 +84,9 @@ def _checks(out: Path) -> dict[str, pl.LazyFrame]:
     relevant = attach.landuse(pl.scan_parquet(out / "data" / "*" / "*" / "*.parquet"), out).filter(
         pl.col("landuse")
     )
-    vectors = _scan(out, "embeddings").select("id", "lat", "lon")
+    vectors = _scan(out, attach.vectors("embeddings")).select("id", "lat", "lon")
     placed = vectors.join(relevant.select("id", "text", "lat", "lon"), on="id", suffix="_text")
-    shares = _scan(out, "polygons_labels_shares").select("polygon_id")
+    shares = _scan(out, "polygons/eunis").select("polygon_id")
     polygons = _scan(out, "polygons").select("polygon_id")
     moved = (pl.col("lat") != pl.col("lat_text")) | (pl.col("lon") != pl.col("lon_text"))
     unembedded = relevant.select("text").join(placed.select("text"), on="text", how="anti")

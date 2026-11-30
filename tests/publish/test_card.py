@@ -6,6 +6,7 @@ import polars as pl
 import pytest
 from huggingface_hub import DatasetCard
 
+from georeset.label import attach
 from georeset.publish import card
 
 
@@ -428,9 +429,9 @@ def test_card_with_extras_matches_snapshot():
 def test_card_with_extras_lists_and_describes_the_copied_folders():
     text = card.render(_with_extras(translation=_translation()))
     configs = [c["config_name"] for c in DatasetCard(text).data.configs]
-    assert configs.count("polygons_labels_shares") == 1
+    assert configs.count("eunis") == 1
     assert "6 of the 7 polygons have one. Copied from [`me/fused` @ `fffffff`]" in text
-    assert "\npolygons_labels_shares/train-*.parquet " in text
+    assert "\npolygons/eunis/train-*.parquet " in text
     assert text.index("## English translations") < text.index("## EUNIS labels") < text.index("## Files")
 
 
@@ -489,7 +490,7 @@ def test_card_with_english_vectors_lists_and_describes_them():
     assert "8. **Embeddings of the English translations.** The 4 distinct `text_en`" in text
     assert "instruction `Instruct: what\\nQuery: `, last-token pooling, at most 512 tokens" in text
     assert "[`me/embedder`](https://huggingface.co/me/embedder)" in text
-    assert "\nembeddings_en/train-*.parquet " in text
+    assert f"\n{attach.vectors('embeddings_en')}/train-*.parquet " in text
 
 
 def test_card_without_english_vectors_has_none_of_their_text():
@@ -560,3 +561,10 @@ def test_fused_card_with_both_pcas_matches_snapshot():
     if os.environ.get("UPDATE_SNAPSHOTS"):
         THEMES_SNAPSHOT.write_text(text)
     assert text == THEMES_SNAPSHOT.read_text()
+
+
+def test_copied_folders_go_where_the_corpus_keeps_them():
+    assert card.copied_path(_context(), "embeddings") == "labels/lfm25-dspark-p2fb4856/embeddings"
+    assert card.copied_path(_context(), "polygons_labels_shares") == "polygons/eunis"
+    assert card.copied_path(_fused(), "embeddings") == "embeddings"
+    assert card.copied_path(_fused(), "polygons_labels_shares") == "polygons_labels_shares"

@@ -16,6 +16,7 @@ from georeset.build import extras
 from georeset.build.pipeline import Layout
 from georeset.label import attach
 from georeset.publish import report, themes
+from georeset.publish.card import EXTRAS_FOLDERS
 from georeset.translate.store import Bucket
 
 BUCKET = "NoeFlandre/georeset-pca"
@@ -57,8 +58,8 @@ def pools(
     landuse: list[Path], translated: list[Path], vectors: Path
 ) -> list[tuple[str, list[Path], list[Path], list[str]]]:
     """Each map's inputs: its corpus, sentence shards, vector shards and language filter per shard."""
-    relevant = sorted((vectors / "embeddings").glob("train-*.parquet"))
-    english = sorted((vectors / "embeddings_en").glob("train-*.parquet"))
+    relevant = sorted((vectors / attach.vectors("embeddings")).glob("train-*.parquet"))
+    english = sorted((vectors / attach.vectors("embeddings_en")).glob("train-*.parquet"))
     return [
         (themes.LANDUSE.name, landuse, relevant, [""] * len(landuse)),
         (
@@ -74,7 +75,12 @@ def compute(scratch: Path, work: Path, bucket: Bucket) -> None:  # pragma: no co
     bucket.create()
     landuse, translated = sentence_shards(scratch)
     rev = hub.revision_of(REPO, RELEASE)
-    hub.snapshot(REPO, rev, scratch / "vectors", ["embeddings/*", "embeddings_en/*"])
+    hub.snapshot(
+        REPO,
+        rev,
+        scratch / "vectors",
+        [f"{attach.vectors('embeddings')}/*", f"{attach.vectors('embeddings_en')}/*"],
+    )
     for name, sentences, vectors, languages in pools(landuse, translated, scratch / "vectors"):
         themes.compute(sentences, vectors, work, themes.CORPORA[name], languages=languages)
         out = work / "themes" / name
@@ -92,7 +98,7 @@ def fetch_themes(work: Path, bucket: Bucket) -> None:
 def propose(out: Path, work: Path, bucket: Bucket) -> str:  # pragma: no cover (Grid'5000 CPU job)
     """The card with the maps, and a pull request with only the figures and the card."""
     # The release, with the copied folders the card counts and the context its card keeps.
-    extras.fetch_release(out, work, RELEASE, (*extras.EXTRAS_FOLDERS, "embeddings_en"))
+    extras.fetch_release(out, work, RELEASE, (*EXTRAS_FOLDERS, "embeddings_en"))
     fetch_themes(work, bucket)
     report.build_card(Layout(work, out), REPO, CODE_URL)
     drop = [path.name for path in out.iterdir() if path.name not in KEPT_ON_PR]

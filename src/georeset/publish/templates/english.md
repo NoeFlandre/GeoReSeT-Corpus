@@ -1,6 +1,6 @@
 <!-- files -->
 
-embeddings_en/train-*.parquet              English translations of the relevant sentences, one vector each (see [Methodology](#methodology))
+$english_path/train-*.parquet              English translations of the relevant sentences, one vector each (see [Methodology](#methodology))
 <!-- configs -->
 , `embeddings_en`
 <!-- method -->

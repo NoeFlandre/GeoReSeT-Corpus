@@ -13,6 +13,11 @@ from georeset.label import prompt, rounds
 CURRENT = rounds.name_for(rounds.SLUG, prompt.PROMPT_SHA256)
 
 
+def vectors(name: str) -> str:
+    """Where the corpus keeps a folder of vectors of the sentences labelled by the current round: under it."""
+    return f"labels/{CURRENT}/{name}"
+
+
 def landuse(data: pl.LazyFrame, out: Path) -> pl.LazyFrame:
     """The rows with a boolean ``landuse``, read from the folder ``out`` when it has no column."""
     if "landuse" in data.collect_schema().names():

@@ -110,7 +110,7 @@ def extras_context(out: Path, work: Path) -> card.Extras | None:
     pins = work / "fused.json"
     if not pins.is_file():
         return None
-    shares = pl.scan_parquet(out / "polygons_labels_shares" / "*.parquet")
+    shares = pl.scan_parquet(out / "polygons" / "eunis" / "*.parquet")
     return card.Extras(
         labelled=_rows(shares.filter(pl.col("max_eunis_share_code").is_not_null())),
         fused=json.loads(pins.read_text()),
@@ -119,7 +119,7 @@ def extras_context(out: Path, work: Path) -> card.Extras | None:
 
 def english_context(out: Path) -> card.English | None:
     """Counts of the English translations' vectors (``embeddings_en``), if they were added."""
-    folder = out / "embeddings_en"
+    folder = out / attach.vectors("embeddings_en")
     if not folder.is_dir():
         return None
     return card.English(
