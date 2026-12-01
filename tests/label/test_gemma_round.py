@@ -47,6 +47,28 @@ def test_card_gets_the_round_configs_and_a_paragraph():
     assert out.index("The second round") < out.index("## Sentences")
 
 
+CARD_FLOW = (
+    '---\nconfigs: [{"config_name": "embeddings_en", '
+    '"data_files": [{"split": "train", "path": "x"}]}, '
+    '{"config_name": "generations-lfm25-dspark-p2fb4856", "data_files": [{"split": "train", '
+    '"path": "labels/lfm25-dspark-p2fb4856/raw/generations-*.parquet"}]}]\n---\n'
+    "## Labels\n\nlabels text\n\n## Sentences\n"
+)
+
+
+def test_card_front_matter_stays_valid_yaml_with_the_new_configs():
+    import yaml
+
+    out = gemma_round.card(CARD_FLOW, {"agree": 90, "usable": 100})
+    configs = yaml.safe_load(out.split("---")[1])["configs"]
+    assert [c["config_name"] for c in configs] == [
+        "embeddings_en",
+        "generations-lfm25-dspark-p2fb4856",
+        f"labels-{gemma_round.ROUND}",
+        f"generations-{gemma_round.ROUND}",
+    ]
+
+
 def test_card_refuses_a_card_it_does_not_recognise():
     with pytest.raises(ValueError, match="expected LFM configs"):
         gemma_round.card("# another card\n", {"agree": 1, "usable": 1})

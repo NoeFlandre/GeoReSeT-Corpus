@@ -55,13 +55,16 @@ def card(text: str, stats: dict[str, int]) -> str:
     """The corpus card with the Gemma round configured after the LFM ones, and described under Labels."""
     if text.count(LFM_GENERATIONS_PATH) != 1 or text.count(LABELS_ANCHOR) != 1:
         raise ValueError("the card does not have the expected LFM configs and Sentences section")
-    configs = (
-        f"{LFM_GENERATIONS_PATH[:-3]}, "
+    labels = (
         f'{{"config_name": "labels-{ROUND}", "data_files": [{{"split": "train", '
-        f'"path": "labels/{ROUND}/decisions.parquet"}}]}}, '
-        f'{{"config_name": "generations-{ROUND}", "data_files": [{{"split": "train", '
-        f'"path": "labels/{ROUND}/raw/generations-*.parquet"}}]}}]'
+        f'"path": "labels/{ROUND}/decisions.parquet"}}]}}'
     )
+    generations = (
+        f'{{"config_name": "generations-{ROUND}", "data_files": [{{"split": "train", '
+        f'"path": "labels/{ROUND}/raw/generations-*.parquet"}}]}}'
+    )
+    # keep the LFM entry whole but its list bracket, then add both entries and close the list
+    configs = f"{LFM_GENERATIONS_PATH[:-1]}, {labels}, {generations}]"
     text = text.replace(LFM_GENERATIONS_PATH, configs)
     paragraph = (
         f"The second round, `{ROUND}`, labels every corpus row with Gemma 4 E4B-it: the same prompt, "
