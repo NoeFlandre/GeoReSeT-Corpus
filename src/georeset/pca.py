@@ -12,7 +12,7 @@ from pathlib import Path
 import polars as pl
 
 from georeset import embedding, hub
-from georeset.build import extras
+from georeset.build import release
 from georeset.build.pipeline import Layout
 from georeset.label import attach
 from georeset.publish import report, themes
@@ -20,7 +20,7 @@ from georeset.publish.card import EXTRAS_FOLDERS
 from georeset.translate.store import Bucket
 
 BUCKET = "NoeFlandre/georeset-pca"
-REPO = extras.REPO
+REPO = release.REPO
 CODE_URL = "https://github.com/NoeFlandre/GeoReSeT-Corpus"
 RELEASE, NEXT_RELEASE = "v1.3", "v1.7"
 ENGLISH_LANGUAGE = "eng_Latn"
@@ -98,7 +98,7 @@ def fetch_themes(work: Path, bucket: Bucket) -> None:
 def propose(out: Path, work: Path, bucket: Bucket) -> str:  # pragma: no cover (Grid'5000 CPU job)
     """The card with the maps, and a pull request with only the figures and the card."""
     # The release, with the copied folders the card counts and the context its card keeps.
-    extras.fetch_release(out, work, RELEASE, (*EXTRAS_FOLDERS, "embeddings_en"))
+    release.fetch_release(out, work, RELEASE, (*EXTRAS_FOLDERS, "embeddings_en"))
     fetch_themes(work, bucket)
     report.build_card(Layout(work, out), REPO, CODE_URL)
     drop = [path.name for path in out.iterdir() if path.name not in KEPT_ON_PR]

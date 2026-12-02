@@ -31,7 +31,10 @@ def ones(texts: list[str]) -> np.ndarray:
 
 def test_names_pair_folder_and_part_on_the_hub_path():
     assert embed_queue.item_name("embeddings", "orig-00003") == "embeddings__orig-00003.parquet"
-    assert embed_queue.output_name(Path("embeddings__orig-00003.parquet")) == "embeddings/train-orig-00003.parquet"
+    assert (
+        embed_queue.output_name(Path("embeddings__orig-00003.parquet"))
+        == "embeddings/train-orig-00003.parquet"
+    )
 
 
 def test_claim_moves_one_item_into_the_job_then_none_is_left(queue):
@@ -80,7 +83,10 @@ def test_requeue_puts_back_the_items_of_jobs_not_alive(queue):
 
 
 def test_committable_lists_the_outbox_files_in_order_and_names_them_on_the_hub(queue):
-    for folder, name in [("embeddings_en", "train-en-00000.parquet"), ("embeddings", "train-orig-00000.parquet")]:
+    for folder, name in [
+        ("embeddings_en", "train-en-00000.parquet"),
+        ("embeddings", "train-orig-00000.parquet"),
+    ]:
         (queue.outbox / folder).mkdir(parents=True, exist_ok=True)
         (queue.outbox / folder / name).write_bytes(b"")
     files = queue.committable(1)

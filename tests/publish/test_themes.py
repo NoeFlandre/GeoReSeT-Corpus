@@ -32,7 +32,7 @@ def _data(per_place: int) -> pl.LazyFrame:
 
 
 def _embed(sentences, out):
-    """What scripts/embed.py writes: id, lat, lon and a float16 vector per row."""
+    """The embeddings shard layout: id, lat, lon and a float16 vector per row."""
     out.mkdir(exist_ok=True)
     rng = np.random.default_rng(1)
     for path in sentences:
@@ -80,16 +80,6 @@ def test_read_vectors(tmp_path):
     assert vectors.dtype == np.float16 and vectors.shape == (10, 4)
 
 
-def test_write_sentences_of_scenes(tmp_path):
-    scenes = pl.LazyFrame(
-        {"scene_id": [2, 1, 3], "text": ["b", "a", "a"], "lat": [1.0, 2.0, 3.0], "lon": [0.0, 0.0, 0.0]}
-    )
-    assert themes.write_sentences(scenes, tmp_path, themes.SCENES) == 2
-    (path,) = tmp_path.glob("*.parquet")
-    assert path.name == "train-00000-of-00001.parquet"
-    assert pl.read_parquet(path).rows() == [(1, "a", "eng_Latn", 2.0, 0.0), (2, "b", "eng_Latn", 1.0, 0.0)]
-
-
 def test_compute(computed):
     n, out, _ = computed
     assert out.name == "landuse"
@@ -125,40 +115,15 @@ def test_render(computed, monkeypatch):
     assert not (tmp_path / "work" / "pca_axes.md").exists()
 
 
-def test_render_scenes_names_files(computed):
+def test_render_names_files_by_corpus(computed):
     _, out, tmp_path = computed
     work = tmp_path / "work"
-    out.rename(work / "themes" / "scenes")
-    corpus = replace(themes.SCENES, min_texts=10)
+    out.rename(work / "themes" / "english")
+    corpus = replace(themes.ENGLISH, min_texts=10)
     result = themes.render(work, tmp_path / "assets", corpus)
     assert result.corpus is corpus
-    for name in ("map_pca_scenes.png", "map_pc1_scenes.png", "map_pc3_scenes.png"):
+    for name in ("map_pca_english.png", "map_pc1_english.png", "map_pc3_english.png"):
         assert (tmp_path / "assets" / name).is_file()
-
-
-def test_compute_with_places_counts_each_text_once_per_hexagon(tmp_path, monkeypatch):
-    themes.write_sentences(_data(12), tmp_path / "s", _shards(2))
-    sentences = sorted((tmp_path / "s").glob("*.parquet"))
-    embeddings = _embed(sentences, tmp_path / "e")
-    rows = pl.read_parquet(tmp_path / "s" / "*.parquet")
-    hexes = geo.h3_cells(np.array([lon for _, lon in PLACES]), np.array([lat for lat, _ in PLACES]))
-    # Each text has photos at its own place and twice at the first place: texts of place 0 count once
-    # in its cell, the others once in their own cell and once in place 0's.
-    (lat0, lon0), n = PLACES[0], rows.height
-    photos = pl.DataFrame(
-        {
-            "scene_id": pl.concat([rows["id"]] * 3),
-            "lat": [*rows["lat"], *[lat0] * n, *[lat0] * n],
-            "lon": [*rows["lon"], *[lon0] * n, *[lon0] * n],
-        }
-    )
-    corpus = replace(themes.LANDUSE, min_texts=10)
-    out = themes.compute(sentences, embeddings, tmp_path / "w", corpus, photos)
-    hexagons = pl.read_parquet(out / "hexagons.parquet").sort("hexagon")
-    counts = dict(zip(hexagons["hexagon"].to_list(), hexagons["n"].to_list(), strict=True))
-    assert counts[int(hexes[0])] == 60 and counts[int(hexes[1])] == 12
-    summary = json.loads((out / "summary.json").read_text())
-    assert summary["sentences"] == 60 and summary["cells"] == 5
 
 
 def test_pairs_keep_only_one_language_with_its_vectors(tmp_path):
@@ -201,7 +166,7 @@ def test_cell_means_average_each_text_in_its_cell_once(tmp_path):
     )
     (tmp_path / "s").mkdir()
     rows.write_parquet(tmp_path / "s" / "x.parquet")
-    cells = themes._locate([tmp_path / "s" / "x.parquet"], [""], None)
+    cells = themes._locate([tmp_path / "s" / "x.parquet"], [""])
     assert cells.ids.tolist() == [int(c) for c in near] and cells.texts.tolist() == [3, 1]
     vectors = np.array([[1.0, 0.0], [1.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
     means = themes._cell_means([(rows, vectors)], cells)

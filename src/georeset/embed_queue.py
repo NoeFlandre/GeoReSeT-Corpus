@@ -110,7 +110,9 @@ def embed_item(encode: Encode, item: pl.DataFrame) -> pa.Table:
     return vectors_table(KEY_COLUMN[folder], item["key"].to_list(), encode(item["text"].to_list()))
 
 
-def work(queue: Queue, job: str, encode: Encode, budget_s: float, clock: Callable[[], float] = time.time) -> int:
+def work(
+    queue: Queue, job: str, encode: Encode, budget_s: float, clock: Callable[[], float] = time.time
+) -> int:
     """Claim and embed items while the time budget allows; returns how many were finished."""
     start, longest, done = clock(), 0.0, 0
     while workqueue.may_start(clock() - start, longest, budget_s):

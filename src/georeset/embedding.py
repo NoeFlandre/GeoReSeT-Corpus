@@ -7,7 +7,7 @@
     assemble (CPU job) the release, its card context and the vectors as ``embeddings_en``, checked; a pull
                        request on the dataset; ``finalize`` merges it, tags the release, deletes the bucket
 
-The model, instruction and settings are those of ``embeddings`` (``scripts/embed.py``), so that both sets of
+The model, instruction and settings are those of ``embeddings`` (``publish.themes``), so that both sets of
 vectors live in one space. Vectors are L2-normalised and stored as float16.
 """
 
@@ -23,17 +23,17 @@ import polars as pl
 import pyarrow as pa
 
 from georeset import hub, workqueue
-from georeset.build import extras, fuse
+from georeset.build import release
 from georeset.label import attach
 from georeset.publish import themes
 from georeset.publish.card import EXTRAS_FOLDERS
 from georeset.translate.store import Bucket
 
 BUCKET = "NoeFlandre/georeset-embeddings"
-REPO = extras.REPO
+REPO = release.REPO
 RELEASE, NEXT_RELEASE = "v1.2", "v1.3"
 FOLDER = "embeddings_en"
-RELEASE_FOLDERS = (*fuse.CORPUS_FOLDERS, *EXTRAS_FOLDERS)
+RELEASE_FOLDERS = (*release.CORPUS_FOLDERS, *EXTRAS_FOLDERS)
 ROWS_PER_SHARD = 50_000  # a few minutes on one GPU
 BATCH = 256
 MEMORY_GB = 16
@@ -137,7 +137,7 @@ def fetch(out: Path, work_dir: Path, bucket: Bucket) -> None:
     """The release and its card context, then the vectors as ``out/embeddings_en``."""
     if bucket.files("work/"):
         raise RuntimeError("work shards are left: embedding is not finished")
-    extras.fetch_release(out, work_dir, RELEASE, EXTRAS_FOLDERS)
+    release.fetch_release(out, work_dir, RELEASE, EXTRAS_FOLDERS)
     pairs = result_names(bucket.files("results/"))
     bucket.get([(path, out / attach.vectors(FOLDER) / name) for path, name in pairs])
 

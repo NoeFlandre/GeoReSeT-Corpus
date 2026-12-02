@@ -2,7 +2,7 @@ import numpy as np
 import polars as pl
 import pytest
 
-from georeset.publish import geo, stats
+from georeset.publish import stats
 
 
 def _data():
@@ -80,49 +80,6 @@ def test_polygon_areas_quantiles_and_total():
     assert out.row(0) == (10.0, 25.0, 50.0, 75.0, 90.0)
 
 
-def _scenes():
-    return pl.LazyFrame(
-        {
-            "text": ["a b", "c d e", "f"],
-            "lulc_label": ["Lake / Pond", "Tundra", "Lake / Pond"],
-            "n_photos": [3, 10, 2],
-            "countries": [["France", "Spain"], ["Norway"], ["France"]],
-            "spread_km_p90": [5.0, 100.0, 2_000.0],
-        }
-    )
-
-
-def test_scene_totals():
-    assert stats.scene_totals(_scenes()) == {
-        "scenes": 3,
-        "photos": 15,
-        "median_photos": 3,
-        "words": 6,
-        "countries": 3,
-    }
-
-
-def test_scene_labels_by_photos():
-    assert stats.scene_labels(_scenes(), 5).rows() == [("Tundra", 1, 10), ("Lake / Pond", 2, 5)]
-    assert stats.scene_labels(_scenes(), 1).rows() == [("Tundra", 1, 10)]
-
-
-def test_scene_labels_ties_by_name():
-    tied = _scenes().with_columns(
-        n_photos=pl.Series([1, 2, 1]), lulc_label=pl.Series(["Tundra", "Lake", "Tundra"])
-    )
-    assert stats.scene_labels(tied, 5)["lulc_label"].to_list() == ["Lake", "Tundra"]
-
-
-def test_scene_platforms():
-    photos = pl.LazyFrame({"platform": ["c", "z", "z", "b"], "url": ["u", None, "v", None]})
-    assert stats.scene_platforms(photos).rows() == [("z", 2, 0.5), ("b", 1, 0.0), ("c", 1, 1.0)]
-
-
-def test_scene_locality_is_inclusive():
-    assert stats.scene_locality(_scenes()).rows(named=True) == [{"km10": 1, "km100": 2, "km1000": 2}]
-
-
 def test_landuse_sentences_keeps_relevant_distinct_texts():
     data = pl.LazyFrame(
         {
@@ -189,14 +146,6 @@ def test_dominant_language_breaks_ties_by_name():
         {"hexagon": [1, 1, 2, 2, 2], "language": ["b", "a", "z", "y", "x"], "n": [5, 5, 1, 3, 2]}
     )
     assert stats.dominant_language(counts).sort("hexagon").rows() == [(1, "a"), (2, "y")]
-
-
-def test_photo_cells_pairs_each_scene_with_its_photos_cells():
-    photos = pl.DataFrame(
-        {"scene_id": [1, 1, 1, 2], "lat": [48.85, 48.85, -33.9, 48.85], "lon": [2.35, 2.35, 18.4, 2.35]}
-    )
-    paris, cape = geo.h3_cells(np.array([2.35, 18.4]), np.array([48.85, -33.9]), geo.CELL_RESOLUTION)
-    assert stats.photo_cells(photos).rows() == sorted([(1, paris), (1, cape), (2, paris)])
 
 
 def test_unit_scale_with_shared_limits():

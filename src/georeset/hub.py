@@ -33,33 +33,12 @@ def snapshot(repo: str, rev: str, dest: Path, patterns: list[str]) -> Path:
 
 
 EXTRA_UNITS = (
-    "labels", "unlabelled", "polygons", "scenes", "scene_photos", "embeddings", "polygons_labels_shares",
-    "embeddings_en", "assets",
+    "labels", "unlabelled", "polygons", "embeddings", "embeddings_en", "assets",
 )  # fmt: skip
 
 
-def folder_commits(repo: str, rev: str, folders: tuple[str, ...]) -> dict[str, str]:
-    """The last commit of each top-level folder of a dataset repo at ``rev``."""
-    tree = HfApi().list_repo_tree(repo, repo_type="dataset", revision=rev, expand=True)
-    return {e.path: e.last_commit.oid for e in tree if e.path in folders and e.last_commit is not None}
-
-
-def publish_space(folder: Path, space: str) -> str:
-    """Upload ``folder`` as the static Space ``space`` (created if missing), replacing its ``data/``."""
-    api = HfApi()
-    api.create_repo(space, repo_type="space", space_sdk="static", exist_ok=True)
-    info = api.upload_folder(
-        folder_path=folder,
-        repo_id=space,
-        repo_type="space",
-        delete_patterns=["data/**"],
-        commit_message="Explorer: data and app",
-    )
-    return str(info.commit_url)
-
-
 def upload_units(folder: Path) -> list[str]:
-    """Commit units: each data source, then labels, unlabelled, polygons, scenes, assets; README last."""
+    """Commit units: each data source, then labels, unlabelled, polygons, vectors, assets; README last."""
     dirs = [*sorted(folder.glob("data/*")), *(folder / unit for unit in EXTRA_UNITS)]
     return [str(d.relative_to(folder)) for d in dirs if d.is_dir()]
 
