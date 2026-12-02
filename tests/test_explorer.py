@@ -110,6 +110,7 @@ def test_cell_counts_cover_every_relevant_sentence_per_source(release):
     got = {row[0]: row[1:] for row in cells.select("cell", *columns).iter_rows()}
     # relevant, website, osm_description, wikipedia, wikivoyage; a5, c3 and d1 count: they are relevant.
     assert got == {_cell(PARIS): (6, 5, 0, 1, 0), _cell(LYON): (3, 2, 1, 0, 0)}
+    assert cells.sort("cell")["language"].to_list() == ["fra_Latn", "fra_Latn"]  # Paris: 5 French, 1 English
 
 
 def test_sample_caps_each_cell_and_source_and_keeps_each_embedded_text_once(release):
@@ -163,6 +164,8 @@ def test_build_writes_the_space_data_and_its_manifest(release, tmp_path):
     assert manifest["model"] == "microsoft/harrier-oss-v1-0.6b"
     assert manifest["prompt"].startswith("Instruct: Identify the land use")
     assert manifest["resolution"] == explorer.RESOLUTION
+    assert manifest["places"] == pl.read_parquet(out / "places.parquet").height == 0  # no cell has PLACE_MIN
+    assert np.load(out / "places.npy").shape == (0, 0)
 
 
 def test_the_command_builds_from_the_tagged_release(release, tmp_path, monkeypatch):
@@ -208,3 +211,15 @@ def test_publish_uploads_the_app_then_replaces_the_data(tmp_path, monkeypatch):
         ("upload", None, "App"),
         ("upload", "data", "Data from the corpus at b9975a6"),
     ]
+
+
+def test_places_colour_each_cell_by_the_pca_of_its_mean_vector(release):
+    sample = explorer.sample(explorer.relevant(release), release / "embeddings", target=10)
+    ids, vectors = explorer.vectors(sample, release)
+    colours, alike = explorer.places(sample, ids, vectors, minimum=2)
+    assert sorted(colours["cell"]) == sorted([_cell(PARIS), _cell(LYON)])
+    # Two places: one axis, on which they sit at opposite ends; the other colours stay at zero.
+    assert sorted(colours["r"]) == [0, 255] and colours["g"].to_list() == colours["b"].to_list() == [0, 0]
+    assert alike.dtype == np.float16 and float(alike[0] @ alike[1]) == pytest.approx(-1, abs=1e-2)
+    few, none = explorer.places(sample, ids, vectors, minimum=4)  # only Paris has 4
+    assert few.height == 0 and none.shape == (0, 0)

@@ -73,9 +73,15 @@ def data(tmp_path: Path) -> Path:
             "osm_description": [10, 0],
             "wikipedia": [40, 0],
             "wikivoyage": [0, 0],
+            "language": ["fra_Latn", "fra_Latn"],
             "sampled": [3, 1],
         }
     ).write_parquet(tmp_path / "cells.parquet")
+    pl.DataFrame(
+        {"cell": [cell(PARIS), cell(LYON)], "r": [255, 0], "g": [16, 0], "b": [0, 255]},
+        schema={"cell": pl.String, "r": pl.UInt8, "g": pl.UInt8, "b": pl.UInt8},
+    ).write_parquet(tmp_path / "places.parquet")
+    np.save(tmp_path / "places.npy", np.array([[1, 0], [0.6, 0.8]], np.float16))
     ids = [2 * r + k for r in range(len(SENTENCES)) for k in (0, 1) if not (r == 1 and k == 1)]
     index = faiss.index_factory(DIM, "IVF1,Flat", faiss.METRIC_INNER_PRODUCT)
     matrix = np.stack([vector(i // 2, i % 2) for i in ids])

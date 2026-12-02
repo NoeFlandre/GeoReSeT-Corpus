@@ -49,3 +49,13 @@ def test_headers_count_in_plain_words():
     assert "Showing 1 sentence of the sample" in head
     assert "“&lt;b&gt;”" in views.results_header("<b>", 2, 1)
     assert "2 closest sentences in 1 place" in views.results_header("<b>", 2, 1)
+
+
+def test_comparison_and_similar_places_headers_and_cards():
+    head = views.compare_header("<forest>", "farmland", 3)
+    assert "“&lt;forest&gt;”" in head and "gx-second" in head and "3 places matched either" in head
+    assert views.columns("A", "B") == '<div class="gx-columns"><div>A</div><div>B</div></div>'
+    assert "2 places that read alike" in views.similar_header({"relevant": 1}, 2)
+    assert "1 sentence)" in views.similar_header({"relevant": 1}, 2)
+    assert "too few" in views.place_cards(pl.DataFrame())
+    assert '<span class="gx-score">0.50</span>' in views.place_cards(pl.DataFrame([{**ROW, "similarity": 0.5}]))

@@ -3,7 +3,8 @@
 ``build`` reads one release of the corpus and writes, into ``out``:
 
 * ``cells.parquet``: every H3 cell (resolution ``RESOLUTION``) holding relevant sentences, with their count
-  in total and per source over the whole release, and how many of them are in the sample;
+  in total and per source over the whole release, its most frequent language, and how many of them are in
+  the sample;
 * ``sentences.parquet``: the sample, ``SENTENCE_COLUMNS``, one row per distinct text. It holds the relevant
   sentences of at least ``MIN_CHARS`` with a vector in ``embeddings``, at most the same number per
   (cell, source) pair, chosen by ``id`` (a hash, so an unbiased draw): sparse places and small sources
@@ -12,6 +13,10 @@
   translation's (``embeddings_en``), under ``vector_id(row, kind)``, both found by the SHA-256 of their text
   (``embed_queue.KEY_COLUMN``). A sentence already in English has one; so a query in any language meets a
   sentence in either;
+* ``places.parquet`` and ``places.npy``: each cell with at least ``PLACE_MIN`` sampled sentences, the PCA of
+  their mean text vectors (one per cell, unit length): the first three components as a colour (``r``,
+  ``g``, ``b``, each scaled between its 2nd and 98th percentile, as on the dataset card), and the first
+  ``PLACE_DIMS`` as unit vectors (float16, row for row), to find places that read alike;
 * ``manifest.json``: the release, and the model and instruction to embed queries with.
 
 The vectors are inner-product searchable (they are L2-normalised). ``FACTORY`` compresses them to a few
@@ -31,7 +36,7 @@ from huggingface_hub import HfApi, SpaceHardware
 from georeset.embed_queue import KEY_COLUMN
 from georeset.label import attach
 from georeset.label.text import sha256_text
-from georeset.publish import geo, themes
+from georeset.publish import geo, stats, themes
 
 RESOLUTION = geo.CELL_RESOLUTION
 SAMPLE = 1_500_000  # sentences in the sample
@@ -44,6 +49,8 @@ SENTENCE_COLUMNS = (
     "lat", "lon", "cell",
 )  # fmt: skip
 TEXT, ENGLISH = 0, 1  # the kinds of vector of a sentence
+PLACE_MIN = 5  # sampled sentences a cell needs for a mean vector
+PLACE_DIMS = 128  # principal components kept to compare places
 
 
 def vector_id[T: (int, pl.Expr)](row: T, kind: int) -> T:
@@ -71,12 +78,14 @@ def _with_cells(rows: pl.DataFrame) -> pl.DataFrame:
 
 
 def cell_counts(rows: pl.LazyFrame) -> pl.DataFrame:
-    """Per cell: the relevant sentences, in total (``relevant``) and per source."""
+    """Per cell: the relevant sentences, in total (``relevant``) and per source; its top ``language``."""
     per_source = [(pl.col("source") == s).sum().cast(pl.Int64).alias(s) for s in SOURCES]
-    places = (
-        rows.group_by("lat", "lon").agg(pl.len().alias("relevant"), *per_source).collect(engine="streaming")
-    )
-    return _with_cells(places).drop("lat", "lon").group_by("cell").agg(pl.all().sum()).sort("cell")
+    spots = rows.group_by("lat", "lon", "language").agg(pl.len().alias("relevant"), *per_source)
+    placed = _with_cells(spots.collect(engine="streaming")).drop("lat", "lon")
+    languages = placed.group_by(hexagon="cell", language="language").agg(n=pl.col("relevant").sum())
+    top = stats.dominant_language(languages).rename({"hexagon": "cell"})
+    counts = placed.drop("language").group_by("cell").agg(pl.all().sum())
+    return counts.join(top, on="cell").sort("cell")
 
 
 def cap(sizes: np.ndarray, target: int) -> int:
@@ -158,6 +167,29 @@ def read_index(path: Path):
     return faiss.read_index(str(path))
 
 
+def places(
+    sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray, minimum: int = PLACE_MIN
+) -> tuple[pl.DataFrame, np.ndarray]:
+    """Cells with ``minimum`` sampled texts: PCA colour (``r``, ``g``, ``b``) and ``PLACE_DIMS`` vector."""
+    text = ids % 2 == TEXT
+    frame = pl.DataFrame({"cell": sentences["cell"][ids[text] // 2], "at": np.flatnonzero(text)})
+    groups = frame.group_by("cell").agg("at").filter(pl.col("at").list.len() >= minimum).sort("cell")
+    if groups.height < 2:  # no PCA without two places
+        empty = pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)})
+        return empty, np.zeros((0, 0), np.float16)
+    means = np.stack([matrix[at.to_numpy()].mean(axis=0) for at in groups["at"]])
+    means /= np.linalg.norm(means, axis=1, keepdims=True)
+    centred = means - means.mean(axis=0)
+    _, spread, axes = np.linalg.svd(centred, full_matrices=False)
+    kept = min(PLACE_DIMS, int((spread > 1e-6 * spread[0]).sum()))  # no axis along which places do not differ
+    scores = centred @ axes[:kept].T
+    first = np.pad(scores[:, :3], ((0, 0), (0, max(0, 3 - scores.shape[1]))))
+    rgb = np.round(stats.unit_scale(first) * 255).astype(np.uint8)
+    colours = pl.DataFrame({"cell": groups["cell"], "r": rgb[:, 0], "g": rgb[:, 1], "b": rgb[:, 2]})
+    unit = scores / np.maximum(np.linalg.norm(scores, axis=1, keepdims=True), 1e-12)
+    return colours, unit.astype(np.float16)
+
+
 def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory: str = FACTORY) -> dict:
     """Every file of the explorer's data into ``out``, from the release downloaded in ``release``."""
     import faiss
@@ -171,11 +203,15 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
     cells.write_parquet(out / "cells.parquet")
     ids, matrix = vectors(sentences, release)
     faiss.write_index(index(matrix, ids, factory), str(out / "index.faiss"))
+    colours, alike = places(sentences, ids, matrix)
+    colours.write_parquet(out / "places.parquet")
+    np.save(out / "places.npy", alike)
     manifest = {
         "revision": revision,
         "resolution": RESOLUTION,
         "sentences": sentences.height,
         "vectors": len(ids),
+        "places": colours.height,
         "factory": factory,
         "model": themes.MODEL,
         "prompt": themes.PROMPT,

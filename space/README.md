@@ -35,6 +35,8 @@ website, its OpenStreetMap description, and its Wikipedia and Wikivoyage article
 * **Read.** Click a hexagon to read its sentences, each with its English translation and a link to its source.
 * **Search.** Describe a landscape in any language. The closest sentences light up on the map and are listed
   best first. A sentence matches by its original text or by its English translation.
+* **Filter.** Keep only some sources (websites, OpenStreetMap descriptions, Wikipedia, Wikivoyage) or
+  languages; the map and the list update at once.
 * **Wander.** Press "Surprise me" to land somewhere at random.
 
 ## What is shown
@@ -43,7 +45,7 @@ The map counts every sentence labelled relevant to land use in the dataset relea
 and search use a sample of about 1.5 million of them, with at most the same number per place and source, so
 quiet corners of the world and small sources keep their voice.
 
-Queries are embedded live, on a ZeroGPU, with [`microsoft/harrier-oss-v1-0.6b`](https://huggingface.co/microsoft/harrier-oss-v1-0.6b)
+Queries are embedded live, on a ZeroGPU (or on the CPU, a little slower, when no GPU is free for you), with [`microsoft/harrier-oss-v1-0.6b`](https://huggingface.co/microsoft/harrier-oss-v1-0.6b)
 and the instruction the corpus was embedded with. Sentences are found in a [FAISS](https://github.com/facebookresearch/faiss)
 index of their vectors, compressed to 128 bytes each.
 

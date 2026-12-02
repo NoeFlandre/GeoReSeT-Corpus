@@ -60,6 +60,25 @@ def test_the_corpus_knows_its_languages_cells_and_totals(corpus):
     assert corpus.languages == ["fra_Latn", "eng_Latn"]  # most sentences first
     assert corpus.relevant == 160
     assert corpus.manifest["revision"] == "abc123"
-    assert corpus.map_cells() == [(cell(PARIS), 120), (cell(LYON), 40)]
+    assert corpus.map_cells() == [
+        (cell(PARIS), 120, "#ff1000", "fra_Latn", "website"),
+        (cell(LYON), 40, "#0000ff", "fra_Latn", "website"),
+    ]
     assert corpus.cell_info(cell(LYON))["website"] == 40
     assert corpus.cell_info("unknown") is None
+
+
+def test_similar_places_are_the_closest_mean_vectors_but_the_place_itself(corpus):
+    alike = corpus.similar(cell(PARIS))
+    assert alike["cell"].to_list() == [cell(LYON)]
+    assert alike["similarity"][0] == pytest.approx(0.6, abs=1e-3)
+    assert corpus.similar("unknown").height == 0
+
+
+def test_compare_says_which_query_each_place_leans_to(corpus):
+    lyon, paris = vector(3, 0), vector(0, 0)  # each query matches one place's sentence exactly
+    lean = corpus.compare(lyon, paris, k=2)  # the second match of each scores 0, the floor elsewhere
+    assert lean["cell"].to_list() == [cell(LYON), cell(PARIS)]
+    assert lean["lean"].to_list() == pytest.approx([1.0, -1.0])
+    nothing = corpus.compare(lyon, paris, k=1, languages=["deu_Latn"])
+    assert nothing.height == 0
