@@ -10,6 +10,7 @@ This repository is one of three in GeoReSeT. The data flow between them is in th
 - Workers do not write to the Hugging Face Hub. One controller job is the only committer.
 - Every Hub change goes through a pull request that is read back and verified before it is merged. Keep request rates low: one listing per run, paced file reads, backoff on HTTP 429.
 - `make check` (ruff format and lint, ty, pytest at 100% coverage, CRAP below 6) must pass before any commit.
+- `main` is the only long-lived branch. Work goes on a short-lived branch, merged to `main` and then deleted.
 
 ## Done
 
