@@ -58,4 +58,6 @@ def test_comparison_and_similar_places_headers_and_cards():
     assert "2 places that read alike" in views.similar_header({"relevant": 1}, 2)
     assert "1 sentence)" in views.similar_header({"relevant": 1}, 2)
     assert "too few" in views.place_cards(pl.DataFrame())
-    assert '<span class="gx-score">0.50</span>' in views.place_cards(pl.DataFrame([{**ROW, "similarity": 0.5}]))
+    assert '<span class="gx-score">0.50</span>' in views.place_cards(
+        pl.DataFrame([{**ROW, "similarity": 0.5}])
+    )

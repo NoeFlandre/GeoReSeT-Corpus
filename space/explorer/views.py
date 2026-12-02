@@ -101,6 +101,8 @@ def place_cards(rows: pl.DataFrame) -> str:
     """Each place's similarity and one of its sentences (``cell``, ``similarity``, ``text``...)."""
     if rows.height == 0:
         return '<p class="gx-empty">This cell has too few sampled sentences to compare.</p>'
-    return '<div class="gx-cards">' + "".join(
-        card({**row, "score": row["similarity"]}) for row in rows.iter_rows(named=True)
-    ) + "</div>"
+    return (
+        '<div class="gx-cards">'
+        + "".join(card({**row, "score": row["similarity"]}) for row in rows.iter_rows(named=True))
+        + "</div>"
+    )

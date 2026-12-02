@@ -15,7 +15,9 @@ Encode = Callable[[str], np.ndarray]
 SLOWER = "No GPU free for you right now, so this search ran on the CPU: a few seconds slower."
 
 
-def with_fallback(fast: Encode, load_slow: Callable[[], Encode], warn: Callable[[str], object] = gr.Warning) -> Encode:
+def with_fallback(
+    fast: Encode, load_slow: Callable[[], Encode], warn: Callable[[str], object] = gr.Warning
+) -> Encode:
     """``fast``, or, when it fails, the encoder ``load_slow`` returns (loaded once), with a ``warn``ing."""
     slow: list[Encode] = []
 

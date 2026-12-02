@@ -74,6 +74,7 @@ class Corpus:
     ) -> pl.DataFrame:
         """Per cell among the ``k`` best matches of either query: each one's best score there (its weakest
         kept match where it has none), and ``lean``, the first's minus the second's; first-leaning first."""
+
         def best(vector: np.ndarray, name: str) -> tuple[pl.DataFrame, float]:
             hits = self.search(vector, k, sources, languages)
             floor = float(hits["score"].to_numpy().min()) if hits.height else 0.0
