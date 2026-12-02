@@ -15,7 +15,9 @@ type:
 test:
 	uv run pytest -q --cov --cov-report=term-missing:skip-covered --cov-fail-under=100
 
-# The Space image installs gradio (its sdk_version), spaces and torch itself: pinning them again conflicts.
-requirements:  ## What the Space installs on top, from uv.lock
-	uv export --frozen --no-dev --no-hashes --no-emit-project \
-		--no-emit-package gradio --no-emit-package spaces --no-emit-package torch -o requirements.txt
+# The Space image installs gradio (its sdk_version), spaces and torch with its own extras and pins, and
+# resolves requirements.txt together with them: so it lists only our other direct dependencies, as ranges.
+requirements:  ## What the Space installs on top of its image, from pyproject.toml
+	uv run python -c 'import tomllib; d = tomllib.load(open("pyproject.toml", "rb"))["project"]["dependencies"]; \
+		print("\n".join(r for r in d if r.split(">")[0].split("<")[0] not in {"gradio", "spaces", "torch"}))' \
+		> requirements.txt
