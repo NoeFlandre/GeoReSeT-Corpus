@@ -7,9 +7,10 @@ from typing import Annotated
 import typer
 from huggingface_hub import HfApi
 
-from georeset import embed_missing, embedding, hub, pca
+from georeset import embed_missing, embedding, explorer, hub, pca
 from georeset.build import pipeline, stage
 from georeset.embed_queue import Queue
+from georeset.label import attach
 from georeset.label import jobs as labelling
 from georeset.publish import report
 from georeset.sources import description, website, wiki
@@ -328,3 +329,27 @@ def label_report(bucket: LabelBucket, scratch: Scratch = Path("/tmp/georeset-lab
 def label_remove(bucket: LabelBucket) -> None:
     """Delete the labelling check's bucket."""
     labelling.remove(Bucket(bucket))
+
+
+@app.command("explorer-build")
+def explorer_build(
+    release: Annotated[str, typer.Option(help="Tag of the corpus release to explore.")] = "v2.3",
+    scratch: Scratch = Path("/tmp/georeset-explorer"),
+    out: Out = Path("space/data"),
+    target: Annotated[int, typer.Option(help="Sentences in the sample.")] = explorer.SAMPLE,
+) -> None:
+    """Download a release and write the explorer Space's data: cells, sample, index, manifest (CPU job)."""
+    revision = hub.revision_of(REPO_ID, release)
+    patterns = ["data/*", "embeddings/*", "embeddings_en/*", f"labels/{attach.CURRENT}/decisions.parquet"]
+    hub.snapshot(REPO_ID, revision, scratch, patterns)
+    typer.echo(json.dumps(explorer.build(scratch, out, revision, target), indent=1))
+
+
+@app.command("explorer-publish")
+def explorer_publish(
+    data: Annotated[Path, typer.Option(help="The data written by explorer-build.")],
+    app_dir: Annotated[Path, typer.Option("--app", help="The Space's code.")] = Path("space"),
+    space: Annotated[str, typer.Option(help="The Space to upload to.")] = explorer.SPACE,
+) -> None:
+    """Upload the explorer app and its data to its Space."""
+    typer.echo(explorer.publish(app_dir, data, space))

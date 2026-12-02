@@ -1,0 +1,96 @@
+"""A tiny explorer data folder, shaped as ``georeset explorer-build`` writes it."""
+
+import json
+from pathlib import Path
+
+import faiss
+import h3
+import numpy as np
+import polars as pl
+import pytest
+
+PARIS = (48.85, 2.35)
+LYON = (45.76, 4.84)
+DIM = 8
+
+# id, text, text_en, translation, language, source, place
+SENTENCES = [
+    ("a1", "Des vignes en terrasses.", "Terraced vineyards.", "nllb", "fra_Latn", "website", PARIS),
+    (
+        "a2",
+        "Wheat fields to the north.",
+        "Wheat fields to the north.",
+        "original",
+        "eng_Latn",
+        "wikipedia",
+        PARIS,
+    ),
+    ("a3", "Un parc <urbain>.", "An urban park.", "nllb", "fra_Latn", "osm_description", PARIS),
+    ("b1", "Le Rhône et ses berges.", "The Rhone and its banks.", "nllb", "fra_Latn", "website", LYON),
+]
+
+
+def vector(row: int, kind: int) -> np.ndarray:
+    """The made-up vector of a sentence's text (kind 0) or translation (kind 1): one-hot, so exact."""
+    v = np.zeros(DIM, np.float32)
+    v[2 * row + kind] = 1
+    return v
+
+
+def cell(place: tuple[float, float]) -> str:
+    return h3.latlng_to_cell(*place, 4)
+
+
+@pytest.fixture
+def data(tmp_path: Path) -> Path:
+    rows = pl.DataFrame(
+        [
+            (*s[:6], f"https://x/{s[0]}", f"Place {s[0]}", "landuse=farmland", *s[6], cell(s[6]))
+            for s in SENTENCES
+        ],
+        schema=[
+            "id",
+            "text",
+            "text_en",
+            "translation",
+            "language",
+            "source",
+            "url",
+            "name",
+            "osm_tag",
+            "lat",
+            "lon",
+            "cell",
+        ],
+        orient="row",
+    )
+    rows.write_parquet(tmp_path / "sentences.parquet")
+    pl.DataFrame(
+        {
+            "cell": [cell(PARIS), cell(LYON)],
+            "relevant": [120, 40],
+            "website": [70, 40],
+            "osm_description": [10, 0],
+            "wikipedia": [40, 0],
+            "wikivoyage": [0, 0],
+            "sampled": [3, 1],
+        }
+    ).write_parquet(tmp_path / "cells.parquet")
+    ids = [2 * r + k for r in range(len(SENTENCES)) for k in (0, 1) if not (r == 1 and k == 1)]
+    index = faiss.index_factory(DIM, "IVF1,Flat", faiss.METRIC_INNER_PRODUCT)
+    matrix = np.stack([vector(i // 2, i % 2) for i in ids])
+    index.train(matrix)
+    index.add_with_ids(matrix, np.array(ids, np.int64))
+    faiss.write_index(index, str(tmp_path / "index.faiss"))
+    manifest = {
+        "revision": "abc123",
+        "resolution": 4,
+        "sentences": len(SENTENCES),
+        "vectors": len(ids),
+        "factory": "IVF1,Flat",
+        "model": "microsoft/harrier-oss-v1-0.6b",
+        "prompt": "Instruct: Identify the land use or land cover described\nQuery: ",
+        "max_tokens": 512,
+    }
+    (tmp_path / "manifest.json").write_text(json.dumps(manifest))
+    return tmp_path
