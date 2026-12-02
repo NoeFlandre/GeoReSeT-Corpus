@@ -93,8 +93,8 @@ variance, with no axis names or axis reports.
 (`text_en`, `translation`, `translation_language`, `translation_flags`) without changing any other column,
 with [`facebook/nllb-200-3.3B`](https://huggingface.co/facebook/nllb-200-3.3B) and the settings of the benchmark
 that chose it ([`llms-xx-to-en-translation`](https://github.com/NoeFlandre/llms-xx-to-en-translation): greedy,
-float16, output budget 3× the source tokens in [32, 2048] capped at 1,020 decoder positions, its failure checks, GlotLID v4). Everything runs on
-Grid'5000; working files live in the private bucket `NoeFlandre/georeset-translation`, deleted at the end.
+float16, output budget 3× the source tokens in [32, 2048] capped at 1,020 decoder positions, its failure checks, GlotLID v4).
+Everything runs on Grid'5000; working files live in a private Hub bucket, deleted at the end.
 
 ```
 release v1.0 ──translate-plan──▶ bucket work/<unit>/<n>.parquet   distinct (language, text) to translate
@@ -115,14 +115,16 @@ languages NLLB lacks are `unsupported`, unsplit texts `unsplit`. Each distinct t
 by `sha256(code, text)[:16]`; the assembly routes rows again with the same code and the recorded overrides.
 
 ```bash
-# on a Nancy frontend, once
+# on a Grid'5000 frontend, once; every job is a CPU or GPU job in the abaca queue
 oarsub -n georeset-convert -p "gpu_count=0 AND memnode>=98304" -l nodes=1,walltime=1:30 \
-  "bash ~/src/GeoReSeT-Corpus/scripts/g5k/convert_model.sh"
-oarsub -n georeset-plan -p "gpu_count=0" -l nodes=1,walltime=6:00 "bash ~/src/GeoReSeT-Corpus/scripts/g5k/plan_job.sh"
-# GPU jobs on every site until no work shard is left
+  "bash <repo>/scripts/g5k/convert_model.sh"
+oarsub -n georeset-plan -p "gpu_count=0" -l nodes=1,walltime=6:00 "bash <repo>/scripts/g5k/plan_job.sh"
+# GPU jobs on every site until no work shard is left (dispatcher from the g5k-dispatch repo)
 oarsub -n dispatch -p "gpu_count=0" -l nodes=1,walltime=1:00 \
-  "bash ~/src/g5k-dispatch/scripts/dispatch_job.sh ~/src/GeoReSeT-Corpus/configs/translate.yaml"
+  "bash <g5k-dispatch>/scripts/dispatch_job.sh <repo>/configs/translate.yaml"
 # then
-oarsub -n georeset-assemble -p "gpu_count=0 AND memnode>=98304" -l nodes=1,walltime=4:00 "bash ~/src/GeoReSeT-Corpus/scripts/g5k/assemble_job.sh"
+oarsub -n georeset-assemble -p "gpu_count=0 AND memnode>=98304" -l nodes=1,walltime=4:00 "bash <repo>/scripts/g5k/assemble_job.sh"
 georeset translate-finalize --pr <number>   # after reviewing the pull request the assembly opened
 ```
+
+`<repo>` is the path of this repository on the Grid'5000 site, and `<g5k-dispatch>` the path of the dispatcher.

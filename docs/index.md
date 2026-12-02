@@ -11,22 +11,4 @@ It merges three labelled source datasets into one clean, sentence-level dataset:
 | `osm-polygon-description-tag-landuse` | OSM `description*` tags |
 | `osm-polygon-wikidata-and-wikipedia-landuse` | Wikipedia and Wikivoyage articles |
 
-## Run it
-
-```bash
-uv sync
-uv run georeset run --publish      # download → build → card → upload
-```
-
-Each step is also a command, and every step resumes where it stopped:
-
-```bash
-uv run georeset stage    # download each (source, region), convert, delete the download
-uv run georeset meta     # one row per polygon, one copy per document
-uv run georeset rows     # final rows per region, by source and language
-uv run georeset shards   # sorted parquet shards in out/
-uv run georeset card     # stats, map, language chart, README.md
-uv run georeset publish  # upload out/ to the Hub
-```
-
-`--region italy-latest` (repeatable) restricts a run to some regions.
+Start with the [status and handoff](status.md) page for what is done and what is next. The [pipeline](pipeline.md) page describes each stage.

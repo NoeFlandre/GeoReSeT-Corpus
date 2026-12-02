@@ -6,7 +6,6 @@ import polars as pl
 import pytest
 from huggingface_hub import DatasetCard
 
-from georeset.label import attach
 from georeset.publish import card
 
 
@@ -202,7 +201,7 @@ def test_themed_card_lists_the_embeddings():
     text = card.render(card.Context(**{**_context().__dict__, "themes": (_themes(),)}))
     parsed = DatasetCard(text)
     assert [c["config_name"] for c in parsed.data.configs][-1] == "embeddings"
-    assert f"{attach.vectors('embeddings')}/train-*.parquet relevant sentences, one vector each" in text
+    assert "embeddings/train-*.parquet relevant sentences, one vector each" in text
     assert "`polygons`, `embeddings`." in text
     assert "\n7. **Embeddings of the relevant sentences.** The 1,234 distinct sentences" in text
     assert "`Instruct: x\\nQuery: `" in text
@@ -226,7 +225,7 @@ def test_english_pca_shares_the_sentences_vectors():
         card.Context(**{**_context().__dict__, "themes": (_themes(), _themes(corpus=english))})
     )
     # Same vectors: one file line, one config, one method step.
-    assert text.count(f"{attach.vectors('embeddings')}/train-*.parquet ") == 1
+    assert text.count("embeddings/train-*.parquet ") == 1
     configs = [c["config_name"] for c in DatasetCard(text).data.configs]
     assert configs.count("embeddings") == 1
     assert "**Embeddings of the relevant sentences in English.**" not in text
@@ -317,8 +316,8 @@ def test_card_with_extras_lists_and_describes_the_eunis_labels():
     text = card.render(_with_extras(translation=_translation()))
     configs = [c["config_name"] for c in DatasetCard(text).data.configs]
     assert configs.count("eunis") == 1
-    assert "6 of the 7 polygons have one. The relevant sentences' vectors are in `embeddings`" in text
-    assert "GeoReSeT-Corpus-Fused" not in text
+    assert "6 of the 7 polygons have one." in text
+    assert "me/fused" not in text
     assert "\npolygons/eunis/train-*.parquet " in text
     assert text.index("## English translations") < text.index("## EUNIS labels") < text.index("## Files")
 
@@ -377,7 +376,8 @@ def test_card_with_english_vectors_lists_and_describes_them():
     assert "8. **Embeddings of the English translations.** The 4 distinct `text_en`" in text
     assert "instruction `Instruct: what\\nQuery: `, last-token pooling, at most 512 tokens" in text
     assert "[`me/embedder`](https://huggingface.co/me/embedder)" in text
-    assert f"\n{attach.vectors('embeddings_en')}/train-*.parquet " in text
+    assert "\nembeddings_en/train-*.parquet " in text
+    assert "keyed by `text_en_sha256`, the SHA-256 (hex) of `text_en`" in text
 
 
 def test_card_without_english_vectors_has_none_of_their_text():
@@ -435,3 +435,8 @@ def test_plain_card_with_pca_matches_snapshot():
     if os.environ.get("UPDATE_SNAPSHOTS"):
         PCA_SNAPSHOT.write_text(text)
     assert text == PCA_SNAPSHOT.read_text()
+
+
+def test_vectors_are_described_by_their_key():
+    assert "keyed by `text_sha256`, the SHA-256 (hex) of `text`" in card.key_text("text_sha256")
+    assert card.key_text("id") == "with their `id`; join on `id` for the rest"

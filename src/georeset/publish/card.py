@@ -11,7 +11,6 @@ from string import Template
 
 import polars as pl
 
-from georeset.label import attach
 from georeset.normalize.languages import UNDETERMINED
 from georeset.publish import geo
 
@@ -128,6 +127,8 @@ class Corpus:
     min_texts: int  # per hexagon
     placement: str  # where a text counts on the map, for the card
     only_language: str = ""  # keep only the texts in this language; empty: all
+    # Column the vectors are keyed by: ``id``, or ``text_sha256`` (one vector per distinct text).
+    key: str = "id"
     suffix: str = ""  # of its maps
 
 
@@ -207,8 +208,8 @@ EUNIS_DIR = "polygons/eunis"
 
 
 def vectors_path(folder: str) -> str:
-    """Where a folder of vectors sits in the repo: under its labelling round."""
-    return attach.vectors(folder)
+    """Where a folder of vectors sits in the repo: top-level, keyed by text."""
+    return folder
 
 
 def _folders(ctx: Context) -> tuple[str, ...]:
@@ -268,6 +269,16 @@ def _files_cell(path: str) -> str:
     return path.ljust(_FILES_COLUMN) if len(path) < _FILES_COLUMN else path + " "
 
 
+def key_text(key: str) -> str:
+    """How the card says a folder of vectors is keyed and joined."""
+    if key == "text_sha256":
+        return (
+            "one row per distinct text keyed by `text_sha256`, the SHA-256 (hex) of `text`; "
+            "hash `text` to join them to the sentences"
+        )
+    return f"with their `{key}`; join on `{key}` for the rest"
+
+
 def _theme_values(ctx: Context, themes: Themes, step: int) -> dict[str, str]:
     corpus = themes.corpus
     folder = vectors_path(corpus.folder)
@@ -282,6 +293,7 @@ def _theme_values(ctx: Context, themes: Themes, step: int) -> dict[str, str]:
         "themes_placement": corpus.placement,
         "themes_resolution": str(geo.CELL_RESOLUTION),
         "themes_folder": corpus.folder,
+        "themes_key_text": key_text(corpus.key),
         "themes_files": _files_cell(f"{folder}/train-*.parquet"),
         "themes_step": str(step),
     }

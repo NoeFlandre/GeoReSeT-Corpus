@@ -5,7 +5,7 @@ language: ["fra"]
 task_categories: ["text-classification"]
 tags: ["openstreetmap", "land-use", "land-cover", "geospatial", "multilingual"]
 size_categories: ["n<1K"]
-configs: [{"config_name": "all", "data_files": [{"split": "train", "path": "data/*/*/*.parquet"}], "default": true}, {"config_name": "wikipedia", "data_files": [{"split": "train", "path": "data/wikipedia/*/*.parquet"}]}, {"config_name": "fra_Latn", "data_files": [{"split": "train", "path": "data/*/fra_Latn/*.parquet"}]}, {"config_name": "unlabelled", "data_files": [{"split": "train", "path": "unlabelled/*.parquet"}]}, {"config_name": "polygons", "data_files": [{"split": "train", "path": "polygons/shapes/*.parquet"}]}, {"config_name": "embeddings", "data_files": [{"split": "train", "path": "labels/lfm25-dspark-p2fb4856/embeddings/*.parquet"}]}, {"config_name": "eunis", "data_files": [{"split": "train", "path": "polygons/eunis/*.parquet"}]}, {"config_name": "embeddings_en", "data_files": [{"split": "train", "path": "labels/lfm25-dspark-p2fb4856/embeddings_en/*.parquet"}]}]
+configs: [{"config_name": "all", "data_files": [{"split": "train", "path": "data/*/*/*.parquet"}], "default": true}, {"config_name": "wikipedia", "data_files": [{"split": "train", "path": "data/wikipedia/*/*.parquet"}]}, {"config_name": "fra_Latn", "data_files": [{"split": "train", "path": "data/*/fra_Latn/*.parquet"}]}, {"config_name": "unlabelled", "data_files": [{"split": "train", "path": "unlabelled/*.parquet"}]}, {"config_name": "polygons", "data_files": [{"split": "train", "path": "polygons/shapes/*.parquet"}]}, {"config_name": "embeddings", "data_files": [{"split": "train", "path": "embeddings/*.parquet"}]}, {"config_name": "eunis", "data_files": [{"split": "train", "path": "polygons/eunis/*.parquet"}]}, {"config_name": "embeddings_en", "data_files": [{"split": "train", "path": "embeddings_en/*.parquet"}]}]
 ---
 
 ![GeoReSeT: collect texts linked to OpenStreetMap polygons, filter them by land-use relevance, link sentences back to polygons](assets/hero.png)
@@ -151,7 +151,7 @@ The model was chosen on [`llms-xx-to-en-translation`](https://huggingface.co/dat
 
 ## EUNIS labels
 
-`polygons/eunis` gives each polygon the share of each [EUNIS](https://zenodo.org/records/16985100) habitat class over the pixels of the EUNIS wall-to-wall map whose centre lies inside it (`eunis_code`, `eunis_shares`, `max_eunis_share_code`, `max_eunis_share_label`), with the polygon's fields; join on `polygon_id`. If no pixel centre lies inside, the pixel under the polygon's centroid is used (`label_method` = `centroid`; otherwise `polygon`), with shares `[1.0]`. `unlabelled_reason` gives why a polygon has no label. Labels are null outside the map's coverage and on nodata pixels: 6 of the 7 polygons have one. The relevant sentences' vectors are in `embeddings` (see [Methodology](#methodology)).
+`polygons/eunis` gives each polygon the share of each [EUNIS](https://zenodo.org/records/16985100) habitat class over the pixels of the EUNIS wall-to-wall map whose centre lies inside it (`eunis_code`, `eunis_shares`, `max_eunis_share_code`, `max_eunis_share_label`), with the polygon's fields; join on `polygon_id`. If no pixel centre lies inside, the pixel under the polygon's centroid is used (`label_method` = `centroid`; otherwise `polygon`), with shares `[1.0]`. `unlabelled_reason` gives why a polygon has no label. Labels are null outside the map's coverage and on nodata pixels: 6 of the 7 polygons have one.
 
 ## Files
 
@@ -160,7 +160,7 @@ data/<source>/<language>/train-*.parquet   labelled sentences, sorted by region
 unlabelled/train-*.parquet                 sentences without a label (see above)
 polygons/shapes/train-*.parquet             polygon shapes (GeoParquet)
 polygons/eunis/train-*.parquet     one row per polygon, with its EUNIS label and class shares (see [EUNIS labels](#eunis-labels))
-labels/lfm25-dspark-p2fb4856/embeddings_en/train-*.parquet              English translations of the relevant sentences, one vector each (see [Methodology](#methodology))
+embeddings_en/train-*.parquet              English translations of the relevant sentences, one vector each (see [Methodology](#methodology))
 ```
 
 Configs: `all` (default), one per source, one per language, `unlabelled`, `polygons`, `eunis`, `embeddings_en`.
@@ -182,7 +182,7 @@ Every row of `data/` and `unlabelled/` has the four translation columns (see [En
 
 7. **English translations.** NLLB-200 3.3B ([revision `1a07f7d`](https://huggingface.co/facebook/nllb-200-3.3B/tree/1a07f7d195896b2114afcb79b7b57ab512e7b43e)) through CTranslate2 on [Grid'5000](https://www.grid5000.fr) GPUs, with the settings of [`llms-xx-to-en-translation`](https://github.com/NoeFlandre/llms-xx-to-en-translation) (see [English translations](#english-translations)). Code: https://github.com/me/code
 
-8. **Embeddings of the English translations.** The 4 distinct `text_en` of the relevant sentences that NLLB-200 translated (`translation` = `nllb`; the smallest `id` keeps a repeated translation) embedded like `embeddings`, in the same space: [`me/embedder`](https://huggingface.co/me/embedder) (sentence-transformers, bf16, or float32 on GPUs without bf16; instruction `Instruct: what\nQuery: `, last-token pooling, at most 512 tokens, L2-normalised), stored as float16 in `embeddings_en` with their `id`, `lat` and `lon`; join on `id` for the rest. Relevant sentences already in English (`translation` = `original`) have theirs in `embeddings`. On [Grid'5000](https://www.grid5000.fr) GPUs. Code: https://github.com/me/code
+8. **Embeddings of the English translations.** The 4 distinct `text_en` of the relevant sentences that NLLB-200 translated (`translation` = `nllb`) embedded like `embeddings`, in the same space: [`me/embedder`](https://huggingface.co/me/embedder) (sentence-transformers, bf16, or float32 on GPUs without bf16; instruction `Instruct: what\nQuery: `, last-token pooling, at most 512 tokens, L2-normalised), stored as float16 in `embeddings_en`, one row per distinct translation keyed by `text_en_sha256`, the SHA-256 (hex) of `text_en`; hash `text_en` to join them to the sentences. Relevant sentences already in English (`translation` = `original`) have theirs in `embeddings`. On [Grid'5000](https://www.grid5000.fr) GPUs. Code: https://github.com/me/code
 ## License
 
 * OpenStreetMap data (`osm_description` text, polygons, names, tags): [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © OpenStreetMap contributors.
