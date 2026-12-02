@@ -15,5 +15,7 @@ type:
 test:
 	uv run pytest -q --cov --cov-report=term-missing:skip-covered --cov-fail-under=100
 
-requirements:  ## What the Space installs, from uv.lock
-	uv export --frozen --no-dev --no-hashes --no-emit-project -o requirements.txt
+# The Space image installs gradio (its sdk_version), spaces and torch itself: pinning them again conflicts.
+requirements:  ## What the Space installs on top, from uv.lock
+	uv export --frozen --no-dev --no-hashes --no-emit-project \
+		--no-emit-package gradio --no-emit-package spaces --no-emit-package torch -o requirements.txt
