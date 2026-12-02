@@ -484,3 +484,13 @@ def explorer_build(
     patterns = ["data/*", "embeddings/*", "embeddings_en/*", f"labels/{attach.CURRENT}/decisions.parquet"]
     hub.snapshot(REPO_ID, revision, scratch, patterns)
     typer.echo(json.dumps(explorer.build(scratch, out, revision, target), indent=1))
+
+
+@app.command("explorer-publish")
+def explorer_publish(
+    data: Annotated[Path, typer.Option(help="The data written by explorer-build.")],
+    app_dir: Annotated[Path, typer.Option("--app", help="The Space's code.")] = Path("space"),
+    space: Annotated[str, typer.Option(help="The Space to upload to.")] = explorer.SPACE,
+) -> None:
+    """Upload the explorer app and its data to its Space."""
+    typer.echo(explorer.publish(app_dir, data, space))

@@ -25,6 +25,7 @@ import numpy as np
 import polars as pl
 import pyarrow.compute as pc
 import pyarrow.dataset as ds
+from huggingface_hub import HfApi, SpaceHardware
 
 from georeset.embed_queue import KEY_COLUMN
 from georeset.label import attach
@@ -178,3 +179,36 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
     }
     (out / "manifest.json").write_text(json.dumps(manifest, indent=1))
     return manifest
+
+
+SPACE = "NoeFlandre/GeoReSeT-Corpus-Explorer"
+APP = ("README.md", "app.py", "requirements.txt", "explorer/**")  # what the Space runs, from ``space/``
+
+
+def publish(app: Path, data: Path, space: str = SPACE) -> str:
+    """Upload the app (``APP`` of ``app``) and its ``data`` to the ZeroGPU Space ``space``, made if missing.
+
+    Files the app no longer has are deleted from the Space, and ``data/`` is replaced as a whole.
+    """
+    api = HfApi()
+    api.create_repo(
+        space, repo_type="space", space_sdk="gradio", space_hardware=SpaceHardware.ZERO_A10G, exist_ok=True
+    )
+    revision = json.loads((data / "manifest.json").read_text())["revision"]
+    api.upload_folder(
+        folder_path=app,
+        repo_id=space,
+        repo_type="space",
+        allow_patterns=list(APP),
+        delete_patterns=list(APP),
+        commit_message="App",
+    )
+    info = api.upload_folder(
+        folder_path=data,
+        path_in_repo="data",
+        repo_id=space,
+        repo_type="space",
+        delete_patterns=["*"],
+        commit_message=f"Data from the corpus at {revision[:7]}",
+    )
+    return str(info.commit_url)

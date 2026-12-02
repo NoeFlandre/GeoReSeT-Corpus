@@ -15,6 +15,9 @@ uv run georeset run --publish   # download, build, card, upload; resumable
 uv run georeset --help          # every step is also its own command
 ```
 
+The [GeoReSeT Corpus Explorer](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Corpus-Explorer) Space, a world
+map of the corpus with semantic search, lives in [`space/`](space/README.md); `georeset explorer-build` writes its data.
+
 Labelling, translation and embedding run as Grid'5000 jobs (`scripts/g5k/`). See [`docs/`](docs/index.md) for the
 pipeline, the commands and the dataset layout.
 
