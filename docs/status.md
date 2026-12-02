@@ -46,12 +46,35 @@ Home is over the 25 GB soft quota (26 GB, accepted temporarily by the owner); cl
 
 ## In progress
 
-- **Embedding plan job runs out of memory.** Killed twice (7113961 with the old code, 7114113 after streaming).
-  The probe `~/georeset-embed/probe2.py` (job 7114240, 97 GB node) reads the LFM decisions file one column at a
-  time and logs peak memory; the first earlier probe died right after start, during the first decisions read.
-  Probe result: each decisions column reads in ~6 GB peak (96,675,303 rows), so the read is fine. Likely cause:
-  `relevant()` concatenated both rounds' full tables before filtering, on a small default node. Fixed (filter
-  `yes` first). Next: run the plan with `-p "gpu_count=0 AND memnode>=98304"`.
+- **Embedding plan job (last submitted: 7114300).** Earlier runs were killed for memory: 7113961 (old code held
+  every text), 7114113 and 7114267 (streaming code, but `-l core=8`: OAR caps a job's memory at its share of the
+  node). A probe (`~/georeset-embed/probe2.py`, job 7114240) showed each LFM decisions column reads in 6-10 GB
+  peak (96,675,303 rows), so the reads are fine; `relevant()` now filters `yes` before joining the two rounds.
+  7114300 requests the whole node. **First thing to do:** read `~/georeset-embed/logs/7114300.{out,err}` and
+  `~/georeset-embed/queue/plan.json`. If it was killed again, add memory logging per step to `plan()` (pattern in
+  `probe2.py`) and/or read the decisions with a pyarrow filter `decision == "yes"`, and reduce `stored()` (48M
+  keys) by checking keys per data file against sorted key files instead of one big Series. Submit with:
+
+  ```bash
+  ssh nancy 'rm -f ~/georeset-embed/queue/plan.json; oarsub -q abaca -p "gpu_count=0 AND memnode>=98304" \
+    -l nodes=1,walltime=6:00:00 -n embed-missing-plan -O /home/nflandre/georeset-embed/logs/%jobid%.out \
+    -E /home/nflandre/georeset-embed/logs/%jobid%.err "bash /home/nflandre/georeset-src/scripts/g5k/embed_missing_plan_job.sh"'
+  ```
+
+  Always pass absolute `/home/nflandre/...` paths to `oarsub` from the laptop (a `$HOME` inside double quotes
+  expands on the laptop). Sync code first: `rsync -a --exclude .git --exclude .venv ./ nancy:~/georeset-src/`.
+  If `uv.lock` changes, rerun `embed_missing_prepare_job.sh` (jobs refuse a stale `READY`).
+- **Job submission recipes** for the next steps (all from the laptop, `ssh nancy '...'`, `cd ~` first):
+  - canary (one GPU): `oarsub -q abaca -p "cluster='gres'" -l gpu=1,walltime=0:30:00 -n embed-missing-canary ...
+    "bash /home/nflandre/georeset-src/scripts/g5k/embed_missing_canary_job.sh"`
+  - controller (CPU, chains itself with `-a`, places workers, sole Hub committer): `oarsub -q abaca
+    -p gpu_count=0 -l core=2,walltime=12:00:00 -n embed-missing-controller ... "bash
+    /home/nflandre/georeset-src/scripts/g5k/embed_missing_controller_job.sh"`
+  - full check: `oarsub -q abaca -l nodes=1,walltime=1:00:00 -n embed-missing-check "bash
+    /home/nflandre/check-embed-missing-job.sh"` after `rsync ... ./ nancy:~/check-embed-missing/`. Read the
+    result in `~/OAR.embed-missing-check.<id>.stdout`.
+- The owner set up a 15-minute read-only status cron in the old session; it is session-only and gone. Do not
+  wait idly between steps: read finished job logs and move on. Ask the owner only through the UI question tool.
 
 ## Left to do, in order
 
