@@ -182,7 +182,7 @@ def test_prefetched_keeps_order_whatever_the_lookahead():
 
 
 def test_cell_means_average_each_text_in_its_cell_once(tmp_path):
-    # Two neighbouring resolution-5 cells: 3 texts in one, 1 in the other. Each cell's mean is over its own
+    # Two neighbouring resolution-4 cells: 3 texts in one, 1 in the other. Each cell's mean is over its own
     # texts, each counted once.
     import h3.api.basic_int as h3_int
 

@@ -11,7 +11,6 @@ from string import Template
 
 import polars as pl
 
-from georeset.label import attach
 from georeset.normalize.languages import UNDETERMINED
 from georeset.publish import geo
 from georeset.sources import scenes as scenes_source
@@ -167,6 +166,8 @@ class Corpus:
     # Parquet glob of the photos (``scene_id``, ``lat``, ``lon``) a text counts at; empty: its own lat/lon.
     photos: str = ""
     only_language: str = ""  # keep only the texts in this language; empty: all
+    # Column the vectors are keyed by: ``id``, or ``text_sha256`` (one vector per distinct text).
+    key: str = "id"
     suffix: str = ""  # of its maps
 
 
@@ -268,17 +269,15 @@ def flavor(ctx: Context) -> Flavor:
 
 
 def vectors_path(ctx: Context, folder: str) -> str:
-    """Where a folder of vectors sits in the repo: the corpus keeps its vectors under its labelling round."""
-    return folder if ctx.scenes is not None else attach.vectors(folder)
+    """Where a folder of vectors sits in the repo: top-level, keyed by text (``embeddings_en``)."""
+    return folder
 
 
 def copied_path(ctx: Context, folder: str) -> str:
-    """Where a folder copied from the fused dataset sits in the corpus: its vectors under the labelling round,
-    the EUNIS shares under ``polygons/``; the fused dataset itself keeps the names it has."""
-    if ctx.scenes is not None:
+    """Where a copied folder sits in the corpus: the vectors top-level, the EUNIS shares under ``polygons/``;
+    the scenes card keeps the names it has."""
+    if ctx.scenes is not None or folder == "embeddings":
         return folder
-    if folder == "embeddings":
-        return attach.vectors(folder)
     return "polygons/eunis"
 
 
@@ -382,6 +381,16 @@ def _files_cell(path: str) -> str:
     return path.ljust(_FILES_COLUMN) if len(path) < _FILES_COLUMN else path + " "
 
 
+def key_text(key: str) -> str:
+    """How the card says a folder of vectors is keyed and joined."""
+    if key == "text_sha256":
+        return (
+            "one row per distinct text keyed by `text_sha256`, the SHA-256 (hex) of `text`; "
+            "hash `text` to join them to the sentences"
+        )
+    return f"with their `{key}`; join on `{key}` for the rest"
+
+
 def _theme_values(ctx: Context, themes: Themes, step: int) -> dict[str, str]:
     corpus = themes.corpus
     folder = vectors_path(ctx, corpus.folder)
@@ -397,6 +406,7 @@ def _theme_values(ctx: Context, themes: Themes, step: int) -> dict[str, str]:
         "themes_placement": corpus.placement,
         "themes_resolution": str(geo.CELL_RESOLUTION),
         "themes_folder": corpus.folder,
+        "themes_key_text": key_text(corpus.key),
         "themes_files": _files_cell(f"{folder}/train-*.parquet"),
         "themes_suffix": corpus.suffix,
         "themes_legend": legend(themes),
@@ -478,12 +488,10 @@ def extras_parts(ctx: Context) -> dict[str, str]:
     if ctx.extras is None:
         return dict.fromkeys(EXTRAS_PARTS, "")
     extras = ctx.extras
-    ((repo, rev),) = extras.fused.items()
     shares = copied_path(ctx, "polygons_labels_shares")
     values = {
         "labelled": fmt(extras.labelled),
         "polygons": fmt(ctx.polygons),
-        "fused": pinned(repo, rev),
         "shares_path": shares,
         "shares_name": PurePosixPath(shares).name,
     }

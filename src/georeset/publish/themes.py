@@ -34,10 +34,11 @@ LANDUSE = card.Corpus(
     folder="embeddings",
     what="relevant sentences",
     unit="sentences",
-    selection="distinct sentences with `landuse` true (the first `id` keeps a repeated text)",
+    selection="distinct `text` of the sentences with `landuse` true",
     shards=128,
     min_texts=20,
     placement="in the H3 cell of its location",
+    key="text_sha256",
 )
 SCENES = card.Corpus(
     name="scenes",

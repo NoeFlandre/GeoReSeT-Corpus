@@ -1,6 +1,6 @@
 """Data of the explorer Space: per-H3-cell numbers of the relevant sentences, all at ``geo.CELL_RESOLUTION``.
 
-Every count and colour is that of a resolution-5 cell, as on the card; the PCA colours are the cell's own.
+Every count and colour is that of a map cell, as on the card; the PCA colours are the cell's own.
 
 ``build`` writes, into ``out``:
 
@@ -20,8 +20,8 @@ import polars as pl
 
 from georeset.publish import geo, stats, themes
 
-CHUNK_RESOLUTION = 1  # resolution-5 cells and samples are split by parent at this resolution
-SAMPLES = 3  # relevant sentences kept per resolution-5 cell and source
+CHUNK_RESOLUTION = 1  # map cells and samples are split by parent at this resolution
+SAMPLES = 3  # relevant sentences kept per map cell and source
 SAMPLE_CHARS = 300
 SAMPLE_MIN_CHARS = 40  # shorter texts are mostly fragments (names, table cells)
 SCENE_CHARS = 400
@@ -51,7 +51,7 @@ def _with_cells(places: pl.DataFrame) -> pl.DataFrame:
 
 
 def sentence_cells(data: pl.LazyFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Per resolution-5 cell: relevant sentences, in total and per source; and (cell, language) counts."""
+    """Per map cell: relevant sentences, in total and per source; and (cell, language) counts."""
     sums = [pl.len().alias("relevant")]
     sums += [(pl.col("source") == source).sum().alias(name) for name, source in SOURCES.items()]
     relevant = data.filter(pl.col("landuse"))
@@ -103,7 +103,7 @@ def cell_table(cells: pl.DataFrame, languages: pl.DataFrame, pca: dict) -> pl.Da
 
 
 def sentence_samples(data: pl.LazyFrame) -> pl.DataFrame:
-    """Up to ``SAMPLES`` whole relevant sentences per resolution-5 cell and source, by a hash of ``id``."""
+    """Up to ``SAMPLES`` whole relevant sentences per map cell and source, by a hash of ``id``."""
     whole = pl.col("text").str.len_chars() >= SAMPLE_MIN_CHARS
     relevant = data.filter(pl.col("landuse") & whole).select(
         "id", "text", "source", "url", "language", "lat", "lon"
@@ -120,7 +120,7 @@ def sentence_samples(data: pl.LazyFrame) -> pl.DataFrame:
 
 
 def scene_samples(photos: pl.LazyFrame, scenes: pl.LazyFrame) -> pl.DataFrame:
-    """Per resolution-5 cell, the scene with the most photos there: its label and description."""
+    """Per map cell, the scene with the most photos there: its label and description."""
     points = photos.group_by("scene_id", "lat", "lon").agg(n=pl.len()).collect(engine="streaming")
     points = points.with_columns(_cell_ids(points))
     counts = points.group_by("cell", "scene_id").agg(pl.col("n").sum())
