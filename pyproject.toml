@@ -3,6 +3,8 @@ name = "georeset"
 version = "1.0.0"
 description = "Build and publish the GeoReSeT corpus: land-use labelled sentences tied to OpenStreetMap polygons."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "Noé Flandre", email = "noe.flandre@inria.fr" }
 ]
