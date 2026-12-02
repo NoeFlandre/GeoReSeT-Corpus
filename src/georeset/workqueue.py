@@ -46,16 +46,17 @@ def may_start(elapsed: float, longest: float, budget: float) -> bool:
     return elapsed + longest < budget
 
 
-def pending(bucket: Bucket, key: str, memory_gb: int) -> str:
+def pending(bucket: Bucket, key: str, memory_gb: int, fp16_ok: bool = True) -> str:
     """The dispatcher's work item (``g5k-dispatch``) of a job: the work shards left and the results done.
 
-    Results only grow, so they measure progress; planning may still add work shards.
+    Results only grow, so they measure progress; planning may still add work shards. ``fp16_ok`` False keeps
+    the job on GPUs with bfloat16, the dtype of the stored vectors.
     """
     item = {
         "key": key,
         "memory_gb": memory_gb,
         "remaining": len(bucket.files("work/")),
-        "fp16_ok": True,  # float16 where the GPU has it, else float32 (see ``embedding.torch_dtype``)
+        "fp16_ok": fp16_ok,  # float16 where the GPU has it, else float32 (see ``embedding.torch_dtype``)
         "done": len(bucket.files("results/")),
     }
     return json.dumps([item])

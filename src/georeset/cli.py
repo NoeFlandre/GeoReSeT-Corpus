@@ -8,7 +8,7 @@ from typing import Annotated
 import polars as pl
 import typer
 
-from georeset import embedding, hub, pca
+from georeset import embed_missing, embedding, hub, pca
 from georeset.build import extras, pipeline, stage
 from georeset.build import fuse as fusion
 from georeset.label import attach
@@ -320,6 +320,52 @@ def embed_assemble(
 def embed_finalize(pr: Annotated[int, typer.Option(help="Number of the reviewed pull request.")]) -> None:
     """Merge the English vectors' pull request, tag v1.3, delete the bucket."""
     embedding.finalize(pr, Bucket(embedding.BUCKET))
+
+
+@app.command("embed-missing-plan")
+def embed_missing_plan(scratch: Scratch = Path("/tmp/georeset-embed-missing")) -> None:
+    """Plan the vectors still missing: work shards, targets, a canary, and a pull request (CPU job)."""
+    summary = embed_missing.plan(scratch, Bucket(embed_missing.BUCKET), embed_missing.HubRemote(embed_missing.BASE))
+    typer.echo(f"{summary}")
+
+
+@app.command("embed-missing-canary")
+def embed_missing_canary(scratch: Scratch = Path("/tmp/georeset-embed-missing")) -> None:
+    """Re-embed the canary texts and compare with their stored vectors (GPU job, once before the work)."""
+    typer.echo(embed_missing.canary(scratch, Bucket(embed_missing.BUCKET)))
+
+
+@app.command("embed-missing-pending")
+def embed_missing_pending() -> None:
+    """Work items for g5k-dispatch: the work shards left in the bucket."""
+    typer.echo(embed_missing.pending(Bucket(embed_missing.BUCKET)))
+
+
+@app.command("embed-missing-work")
+def embed_missing_work(
+    scratch: Scratch = Path("/tmp/georeset-embed-missing"),
+    offset: Annotated[int, typer.Option(help="Where in the shard list this job starts.")] = 0,
+    minutes: Annotated[float, typer.Option(help="Time budget: no shard starts that may not end in it.")] = 50,
+) -> None:
+    """Embed work shards on this node's GPU until the time budget runs out (GPU job)."""
+    typer.echo(f"{embed_missing.work(scratch, Bucket(embed_missing.BUCKET), offset, minutes * 60)} shards embedded")
+
+
+@app.command("embed-missing-check")
+def embed_missing_check(scratch: Scratch = Path("/tmp/georeset-embed-missing")) -> None:
+    """The pull request's new vectors against the targets (CPU job); exits 1 with what is wrong."""
+    problems = embed_missing.check(
+        scratch, Bucket(embed_missing.BUCKET), embed_missing.pr_remote(scratch, Bucket(embed_missing.BUCKET))
+    )
+    typer.echo("\n".join(problems) or "check ok")
+    if problems:
+        raise typer.Exit(code=1)
+
+
+@app.command("embed-missing-finalize")
+def embed_missing_finalize(scratch: Scratch = Path("/tmp/georeset-embed-missing")) -> None:
+    """Merge the checked pull request, tag v2.4, delete the bucket."""
+    embed_missing.finalize(scratch, Bucket(embed_missing.BUCKET))
 
 
 @app.command("pca-compute")
