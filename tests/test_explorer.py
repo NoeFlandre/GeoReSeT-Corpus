@@ -9,8 +9,10 @@ import pyarrow.parquet as pq
 import pytest
 
 from georeset import explorer
+from georeset.embed_queue import KEY_COLUMN
 from georeset.embedding import vector_column
 from georeset.label import attach
+from georeset.label.text import sha256_text
 
 PARIS = (48.85, 2.35)
 LYON = (45.76, 4.84)
@@ -22,13 +24,16 @@ ROWS = [
     ("a2", "Des vignes.", "Vineyards.", "nllb", "fra_Latn", "website", "yes", PARIS),
     ("a3", "Une forêt.", "A forest.", "nllb", "fra_Latn", "website", "yes", PARIS),
     ("a4", "Une boulangerie.", "A bakery.", "nllb", "fra_Latn", "website", "no", PARIS),
+    ("a5", "Des champs.", "Fields.", "nllb", "fra_Latn", "website", "yes", PARIS),  # a1's text again
     ("b1", "Wheat fields.", "Wheat fields.", "original", "eng_Latn", "wikipedia", "yes", PARIS),
     ("c1", "Des champs !", "Fields.", "nllb", "fra_Latn", "website", "yes", LYON),
     ("c2", "Le Rhône.", "The Rhone.", "nllb", "fra_Latn", "osm_description", "yes", LYON),
     ("c3", "Sans vecteur.", "No vector.", "nllb", "fra_Latn", "website", "yes", LYON),
 ]
 EMBEDDED = ["a1", "a2", "a3", "b1", "c1", "c2"]  # c3's text has no vector yet
-ENGLISH = ["a1", "a2", "a3", "c2"]  # c1 shares "Fields." with a1, whose id keeps it
+ENGLISH = ["a1", "a2", "a3", "c2"]  # c1 shares "Fields." with a1: one vector per distinct text
+TEXTS = {r[0]: r[1] for r in ROWS}
+TEXTS_EN = {r[0]: r[2] for r in ROWS}
 
 
 def _vector(key: str, kind: int) -> np.ndarray:
@@ -38,9 +43,11 @@ def _vector(key: str, kind: int) -> np.ndarray:
 
 
 def _vectors_file(folder: Path, ids: list[str], kind: int) -> None:
+    """The vectors of ``ids``' texts (or translations), keyed by the texts' SHA-256, as in the release."""
     folder.mkdir(parents=True)
     vectors = np.stack([_vector(i, kind) for i in ids])
-    table = pa.table({"id": ids, "lat": [0.0] * len(ids), "lon": [0.0] * len(ids)})
+    texts = TEXTS if kind == explorer.TEXT else TEXTS_EN
+    table = pa.table({KEY_COLUMN[folder.name]: [sha256_text(texts[i]) for i in ids]})
     pq.write_table(table.append_column("vector", vector_column(vectors)), folder / "train-00000.parquet")
 
 
@@ -69,9 +76,8 @@ def release(tmp_path: Path) -> Path:
         part.write_parquet(folder / "train-00000.parquet")
     labels = tmp_path / "labels" / attach.CURRENT
     labels.mkdir(parents=True)
-    pl.DataFrame({"id": [r[0] for r in ROWS], "decision": [r[6] for r in ROWS]}).write_parquet(
-        labels / "decisions.parquet"
-    )
+    decisions = {"id": [r[0] for r in ROWS], "text_sha256": [sha256_text(r[1]) for r in ROWS]}
+    pl.DataFrame({**decisions, "decision": [r[6] for r in ROWS]}).write_parquet(labels / "decisions.parquet")
     _vectors_file(tmp_path / "embeddings", EMBEDDED, explorer.TEXT)
     _vectors_file(tmp_path / "embeddings_en", ENGLISH, explorer.ENGLISH)
     return tmp_path
@@ -98,13 +104,13 @@ def test_cell_counts_cover_every_relevant_sentence_per_source(release):
     cells = explorer.cell_counts(explorer.relevant(release))
     columns = ["relevant", *explorer.SOURCES]
     got = {row[0]: row[1:] for row in cells.select("cell", *columns).iter_rows()}
-    # relevant, website, osm_description, wikipedia, wikivoyage; c3 counts in Lyon: it is relevant.
-    assert got == {_cell(PARIS): (4, 3, 0, 1, 0), _cell(LYON): (3, 2, 1, 0, 0)}
+    # relevant, website, osm_description, wikipedia, wikivoyage; a5 and c3 count: they are relevant.
+    assert got == {_cell(PARIS): (5, 4, 0, 1, 0), _cell(LYON): (3, 2, 1, 0, 0)}
 
 
-def test_sample_caps_each_cell_and_source_and_keeps_only_embedded_sentences(release):
+def test_sample_caps_each_cell_and_source_and_keeps_each_embedded_text_once(release):
     sample = explorer.sample(explorer.relevant(release), release / "embeddings", target=5)
-    # Paris: website 3, wikipedia 1. Lyon: website 1 (c3 has no vector), description 1.
+    # Paris: website 3 (a5 repeats a1), wikipedia 1. Lyon: website 1 (c3 has no vector), description 1.
     assert sorted(sample["id"]) == ["a1", "a2", "b1", "c1", "c2"]
     assert sample["cell"].to_list() == [_cell(p) for p in (PARIS, PARIS, PARIS, LYON, LYON)]
     assert sample.columns == list(explorer.SENTENCE_COLUMNS)
@@ -112,7 +118,7 @@ def test_sample_caps_each_cell_and_source_and_keeps_only_embedded_sentences(rele
 
 def test_vectors_give_each_sentence_its_text_vector_and_its_translation_s(release):
     sample = explorer.sample(explorer.relevant(release), release / "embeddings", target=10)
-    ids, vectors = explorer.vectors(sample, explorer.relevant(release), release)
+    ids, vectors = explorer.vectors(sample, release)
     rows = dict(zip(sample["id"], range(sample.height), strict=True))
     got = {int(i): v for i, v in zip(ids, vectors, strict=True)}
     # Every row has its text vector; translated rows also the vector of their English text, by text:
@@ -130,7 +136,7 @@ def test_vectors_give_each_sentence_its_text_vector_and_its_translation_s(releas
 
 def test_search_finds_each_sentence_by_either_vector_and_reports_its_row(release):
     sample = explorer.sample(explorer.relevant(release), release / "embeddings", target=10)
-    ids, vectors = explorer.vectors(sample, explorer.relevant(release), release)
+    ids, vectors = explorer.vectors(sample, release)
     index = explorer.index(vectors, ids, "IVF1,Flat")
     row = sample["id"].to_list().index("c2")
     for kind in (explorer.TEXT, explorer.ENGLISH):
