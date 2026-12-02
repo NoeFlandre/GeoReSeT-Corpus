@@ -13,4 +13,5 @@ make check                      # lint, types, tests (100% coverage), CRAP < 6
 make docs                       # documentation site
 ```
 
-See [`docs/`](docs/index.md) for the pipeline and commands.
+See [`docs/`](docs/index.md) for the pipeline and commands, and [`docs/status.md`](docs/status.md) for the
+work in progress and what is left to do.

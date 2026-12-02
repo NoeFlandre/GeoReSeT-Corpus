@@ -44,6 +44,7 @@ DIM = 1024
 FOLDERS = {"orig": "embeddings", "en": "embeddings_en"}  # track -> folder
 DECISIONS = ["id", "text_sha256", "decision"]
 TEXTS = ["id", "text", "text_en"]
+HUB_PAUSE_S = 0.5  # between file reads: the Hub's resolvers are rate-limited
 
 
 def retry[T](load: Callable[[], T], tries: int = 10, wait_s: float = 120) -> T:
@@ -62,10 +63,12 @@ class HubRemote:
 
     def __init__(self, ref: str) -> None:
         self.ref = ref  # a tag, a commit, or refs/pr/<n>
+        self._listing: list[str] | None = None  # one listing for the whole run
 
     def files(self, folder: str) -> list[str]:
-        found = HfApi().list_repo_files(REPO, repo_type="dataset", revision=self.ref)
-        return sorted(p for p in found if p.startswith(f"{folder}/") and p.endswith(".parquet"))
+        if self._listing is None:
+            self._listing = HfApi().list_repo_files(REPO, repo_type="dataset", revision=self.ref)
+        return sorted(p for p in self._listing if p.startswith(f"{folder}/") and p.endswith(".parquet"))
 
     def _open(self, path: str):
         return HfFileSystem().open(f"datasets/{REPO}@{quote(self.ref, safe='')}/{path}", "rb")
@@ -74,6 +77,7 @@ class HubRemote:
         """``columns`` of ``path``, or its first ``rows`` rows."""
 
         def load() -> pa.Table:
+            time.sleep(HUB_PAUSE_S)
             with self._open(path) as f:
                 parquet = pq.ParquetFile(f)
                 if rows is None:
@@ -84,6 +88,7 @@ class HubRemote:
 
     def schema(self, path: str) -> pa.Schema:
         def load() -> pa.Schema:
+            time.sleep(HUB_PAUSE_S)
             with self._open(path) as f:
                 return pq.ParquetFile(f).schema_arrow
 
@@ -95,7 +100,8 @@ class HubRemote:
 
 def relevant(lfm: pl.DataFrame, gemma: pl.DataFrame) -> pl.DataFrame:
     """The sentences either round calls relevant, once each: ``id`` and ``text_sha256``."""
-    yes = pl.concat([lfm, gemma]).filter(pl.col("decision") == "yes").select("id", "text_sha256").unique()
+    rounds = [frame.filter(pl.col("decision") == "yes").select("id", "text_sha256") for frame in (lfm, gemma)]
+    yes = pl.concat(rounds).unique()  # filtered first: each round has a row per corpus sentence
     if yes["id"].n_unique() != yes.height:
         raise ValueError("a sentence has two texts")
     return yes
@@ -161,11 +167,24 @@ def plan(queue: Queue, remote, title: str = PR_TITLE) -> dict:
         pl.DataFrame(remote.read(f"labels/{gemma_round.ROUND}/decisions.parquet", DECISIONS)),
     )
     have = {track: stored(remote, folder) for track, folder in FOLDERS.items()}
-    texts = pl.concat(
-        [pl.DataFrame(remote.read(path, TEXTS)).join(rel, on="id", how="inner") for path in remote.files("data")]
+    first = remote.read(remote.files("embeddings")[0], ["text_sha256", "vector"], rows=CANARY_ROWS)
+    canary_keys = first["text_sha256"].to_pylist()
+    parts: dict[str, list[pl.DataFrame]] = {"orig": [], "en": []}
+    found: dict[str, str] = {}
+    for path in remote.files("data"):  # one file at a time: only the missing texts are kept
+        rows = pl.DataFrame(remote.read(path, TEXTS)).join(rel, on="id", how="inner")
+        for track, frame in targets(rows, have).items():
+            parts[track].append(frame)
+        hit = rows.filter(pl.col("text_sha256").is_in(canary_keys)).unique("text_sha256", keep="first", maintain_order=True)
+        for key, text in zip(hit["text_sha256"].to_list(), hit["text"].to_list(), strict=True):
+            found.setdefault(key, text)
+    canary = canary_rows(
+        remote, pl.DataFrame({"text_sha256": list(found), "text": list(found.values())}, schema={"text_sha256": pl.String, "text": pl.String})
     )
-    canary = canary_rows(remote, texts)
-    todo = targets(texts, have)
+    todo = {
+        track: pl.concat(frames).unique("key", keep="first").sort("key") if frames else pl.DataFrame(schema={"key": pl.String, "text": pl.String})
+        for track, frames in parts.items()
+    }
     keys = []
     for track, rows in todo.items():
         write_items(track, rows, queue)

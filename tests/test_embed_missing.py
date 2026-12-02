@@ -384,3 +384,17 @@ def test_embed_missing_commands_call_their_functions(monkeypatch):
         ("requeue", {"7", "8"}),
         ("finalize", Path("q")),
     ]
+
+
+def test_retry_with_one_try_just_loads_once():
+    calls = []
+    assert embed_missing.retry(lambda: calls.append(1) or "ok", tries=1) == "ok"
+    assert calls == [1]
+
+
+def test_hub_listing_is_fetched_once_per_remote(api):
+    api.files = ["embeddings/a.parquet"]
+    remote = embed_missing.HubRemote("v2.3")
+    assert remote.files("embeddings") == ["embeddings/a.parquet"]
+    api.files = []
+    assert remote.files("embeddings") == ["embeddings/a.parquet"]
