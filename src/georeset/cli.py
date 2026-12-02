@@ -9,7 +9,7 @@ import polars as pl
 import typer
 from huggingface_hub import HfApi
 
-from georeset import embed_missing, embedding, hub, pca
+from georeset import embed_missing, embedding, explorer, hub, pca
 from georeset.build import extras, pipeline, stage
 from georeset.build import fuse as fusion
 from georeset.embed_queue import Queue
@@ -470,3 +470,17 @@ def label_round_finalize(
 ) -> None:
     """Merge the reviewed pull request and tag the release v2.0."""
     labelling_round.finalize(pr)
+
+
+@app.command("explorer-build")
+def explorer_build(
+    release: Annotated[str, typer.Option(help="Tag of the corpus release to explore.")] = "v2.3",
+    scratch: Scratch = Path("/tmp/georeset-explorer"),
+    out: Out = Path("space/data"),
+    target: Annotated[int, typer.Option(help="Sentences in the sample.")] = explorer.SAMPLE,
+) -> None:
+    """Download a release and write the explorer Space's data: cells, sample, index, manifest (CPU job)."""
+    revision = hub.revision_of(REPO_ID, release)
+    patterns = ["data/*", "embeddings/*", "embeddings_en/*", f"labels/{attach.CURRENT}/decisions.parquet"]
+    hub.snapshot(REPO_ID, revision, scratch, patterns)
+    typer.echo(json.dumps(explorer.build(scratch, out, revision, target), indent=1))

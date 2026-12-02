@@ -34,6 +34,8 @@ translate = [
 ]
 # Grid'5000 job environments only: the sentence embedder (as in scripts/embed.py).
 embed = ["sentence-transformers>=5.1", "torch>=2.8"]
+# Grid'5000 CPU jobs only: the explorer Space's search index.
+explorer = ["faiss-cpu>=1.12"]
 # Grid'5000 GPU jobs only: the benchmark's runtime, SGLang with the DSpark draft (pins as in the benchmark).
 label = [
     "sglang==0.5.20",
@@ -63,6 +65,7 @@ build-backend = "uv_build"
 
 [dependency-groups]
 dev = [
+    "faiss-cpu>=1.12",
     "hypothesis>=6.170.9",
     "mkdocs>=1.6,<2",
     "mkdocs-material>=9.7.7",
