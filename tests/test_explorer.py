@@ -175,3 +175,31 @@ def test_the_command_builds_from_the_tagged_release(release, tmp_path, monkeypat
     assert result.exit_code == 0, result.output
     assert fetched == [("NoeFlandre/GeoReSeT-Corpus@v2.3", release)]
     assert json.loads(result.output)["revision"] == "NoeFlandre/GeoReSeT-Corpus@v2.3"
+
+
+def test_publish_uploads_the_app_then_replaces_the_data(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from georeset import cli
+
+    calls = []
+
+    class Api:
+        def create_repo(self, repo_id, **options):
+            calls.append(("create", repo_id, options["space_sdk"], options["space_hardware"]))
+
+        def upload_folder(self, **options):
+            calls.append(("upload", options.get("path_in_repo"), options["commit_message"]))
+            return type("Info", (), {"commit_url": "https://hf.co/c/1"})()
+
+    monkeypatch.setattr(explorer, "HfApi", Api)
+    data = tmp_path / "data"
+    data.mkdir()
+    (data / "manifest.json").write_text(json.dumps({"revision": "b9975a6eb6a3"}))
+    result = CliRunner().invoke(cli.app, ["explorer-publish", "--data", str(data), "--app", str(tmp_path)])
+    assert result.output == "https://hf.co/c/1\n"
+    assert calls == [
+        ("create", explorer.SPACE, "gradio", "zero-a10g"),
+        ("upload", None, "App"),
+        ("upload", "data", "Data from the corpus at b9975a6"),
+    ]
