@@ -148,13 +148,7 @@ def shards(track: str, rows: pl.DataFrame, scratch: Path, size: int = ROWS_PER_S
 
 def vectors_table(column: str, keys: list[str], vectors: np.ndarray) -> pa.Table:
     """``column`` and ``vector`` (a fixed-size list of float16), as in the folders on the Hub."""
-    flat = pa.array(vectors.astype(np.float16).reshape(-1), type=pa.float16())
-    return pa.table(
-        {
-            column: pa.array(keys, pa.string()),
-            "vector": pa.FixedSizeListArray.from_arrays(flat, vectors.shape[1]),
-        }
-    )
+    return pa.table({column: pa.array(keys, pa.string()), "vector": embedding.vector_column(vectors)})
 
 
 def cosines(stored_vectors: np.ndarray, fresh: np.ndarray) -> np.ndarray:

@@ -93,11 +93,16 @@ def torch_dtype(dtype: str | None) -> str:
     return "float32" if dtype == "float16" else "bfloat16"
 
 
+def vector_column(vectors: np.ndarray) -> pa.FixedSizeListArray:
+    """The rows of ``vectors`` as a fixed-size list of float16: the stored form."""
+    flat = pa.array(vectors.astype(np.float16).reshape(-1), type=pa.float16())  # pragma: no mutate (same)
+    return pa.FixedSizeListArray.from_arrays(flat, vectors.shape[1])
+
+
 def vectors_table(work: pl.DataFrame, vectors: np.ndarray) -> pa.Table:
     """``id``, ``lat``, ``lon`` and ``vector`` (fixed-size list of float16), as in ``embeddings``."""
-    flat = pa.array(vectors.astype(np.float16).reshape(-1), type=pa.float16())  # pragma: no mutate (same)
     table = work.select("id", "lat", "lon").to_arrow()
-    return table.append_column("vector", pa.FixedSizeListArray.from_arrays(flat, vectors.shape[1]))
+    return table.append_column("vector", vector_column(vectors))
 
 
 def embed_shard(encode: Encode, work: pl.DataFrame) -> pa.Table:

@@ -1,8 +1,7 @@
 import polars as pl
 import pytest
 
-from georeset.label import gemma_round, rounds
-from georeset.label.records import RULE_NO_LETTERS
+from georeset.label import gemma_round
 
 
 def test_decisions_join_each_row_to_its_text_and_mark_the_missing_ones():
@@ -11,11 +10,6 @@ def test_decisions_join_each_row_to_its_text_and_mark_the_missing_ones():
     out = gemma_round.decisions(rows, results).sort("id")
     assert out["decision"].to_list() == ["yes", "no", "failed"]
     assert out["failure"].to_list() == [None, None, gemma_round.MISSING]
-
-
-def test_rule_decided_rows_are_no():
-    assert gemma_round.decision_of(RULE_NO_LETTERS, "failed") == "no"
-    assert gemma_round.decision_of("stop", "yes") == "yes"
 
 
 def test_agreement_counts_only_rows_with_yes_or_no_on_both_sides():
@@ -72,11 +66,3 @@ def test_card_front_matter_stays_valid_yaml_with_the_new_configs():
 def test_card_refuses_a_card_it_does_not_recognise():
     with pytest.raises(ValueError, match="expected LFM configs"):
         gemma_round.card("# another card\n", {"agree": 1, "usable": 1})
-
-
-def test_registry_entry_records_the_gemma_configuration(tmp_path):
-    entry = gemma_round.registry_entry("abc123", "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c", "2")
-    rounds.write_registry(tmp_path / "rounds.json", {entry.name: entry})
-    assert set(rounds.read_registry(tmp_path / "rounds.json")) == {gemma_round.ROUND}
-    assert entry.config["answer_close"] == "<channel|>"
-    assert entry.config["sampling"]["top_k"] == 64

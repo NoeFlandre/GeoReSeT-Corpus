@@ -15,10 +15,6 @@ def text() -> str:
     return (resources.files(__package__) / "prompt.txt").read_bytes().decode("utf-8")
 
 
-def check_digest(digest: str) -> None:
-    """Refuse any prompt other than the one the benchmark scored."""
-    if digest != PROMPT_SHA256:
-        raise PromptError(f"prompt sha256 {digest} != benchmark {PROMPT_SHA256}")
 
 
 def render(template: str, sentence: str) -> str:

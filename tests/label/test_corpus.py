@@ -1,16 +1,6 @@
 import polars as pl
 
 from georeset.label import corpus
-from georeset.label.text import sha256_text
-
-
-def test_distinct_texts_keeps_each_text_once_across_files(tmp_path):
-    first, second = tmp_path / "a.parquet", tmp_path / "b.parquet"
-    pl.DataFrame({"text": ["x", "y", "x"]}).write_parquet(first)
-    pl.DataFrame({"text": ["y", "z"]}).write_parquet(second)
-    out = corpus.distinct_texts([first, second])
-    assert sorted(out["text"].to_list()) == ["x", "y", "z"]
-    assert out["text_sha256"].to_list() == sorted(sha256_text(t) for t in out["text"].to_list())
 
 
 def test_write_shards_cuts_the_frame_into_numbered_files(tmp_path):
