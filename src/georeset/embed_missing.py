@@ -321,7 +321,9 @@ def _folder_problems(remote, track: str, expected: pl.Series) -> list[str]:
     folder = FOLDERS[track]
     column = KEY_COLUMN[folder]
     new = _new_files(remote, track)
-    frames = [pl.DataFrame(schema={column: pl.String})] + [pl.DataFrame(remote.read(p, [column])) for p in new]
+    frames = [pl.DataFrame(schema={column: pl.String})] + [
+        pl.DataFrame(remote.read(p, [column])) for p in new
+    ]
     return _type_problems(remote, new) + _count_problems(folder, expected, pl.concat(frames)[column])
 
 

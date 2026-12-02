@@ -68,9 +68,8 @@ Round 1 is the corpus's original labels, with their raw outputs from the three f
 `label.attach.landuse` gives any pipeline the relevant flag: the release's `landuse` column before v2.0, the current
 round's `yes` decisions from v2.0 on.
 
-* Build (CPU, whole node): `label-round-build` joins the corpus to the generations and writes the round's folder.
-* Propose: `label-round-propose` opens a pull request with `data/`, `labels/` and the card.
-* Finalize, after review: `hub.release` merges the pull request and tags the release.
+Round 1 was built once (v2.0); the code that joined the corpus to the generations and migrated `data/` is kept
+in git history at the tag `archive/round1-migration`.
 
 A release never removes a round already on the Hub: `labels/` is added to, and the registry keeps every round.
 
