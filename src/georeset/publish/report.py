@@ -88,7 +88,7 @@ def extras_context(out: Path) -> card.Extras | None:
 
 def english_context(out: Path) -> card.English | None:
     """Counts of the English translations' vectors (``embeddings_en``), if they were added."""
-    folder = out / attach.vectors("embeddings_en")
+    folder = out / "embeddings_en"
     if not folder.is_dir():
         return None
     return card.English(

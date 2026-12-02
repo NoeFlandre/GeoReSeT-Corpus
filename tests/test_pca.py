@@ -3,8 +3,7 @@ from pathlib import Path
 import polars as pl
 
 from georeset import pca
-from georeset.embedding import ROWS_PER_SHARD
-from georeset.label import attach
+from georeset.label.text import sha256_text
 from georeset.publish import themes
 
 
@@ -19,8 +18,8 @@ def test_pools_pair_each_sentence_shard_with_its_vectors_and_language(tmp_path):
     landuse = [Path("s/a.parquet"), Path("s/b.parquet")]
     translated = [Path("t/0.parquet")]
     vectors = tmp_path / "v"
-    _shards(vectors / attach.vectors("embeddings"), ["train-a.parquet", "train-b.parquet"])
-    _shards(vectors / attach.vectors("embeddings_en"), ["train-0.parquet"])
+    _shards(vectors / "embeddings", ["train-a.parquet", "train-b.parquet"])
+    _shards(vectors / "embeddings_en", ["train-0.parquet"])
     (landuse_pool, translated_pool) = pca.pools(landuse, translated, vectors)
     assert landuse_pool[:2] == ("landuse", landuse)
     assert landuse_pool[3] == ["", ""]
@@ -31,30 +30,62 @@ def test_pools_pair_each_sentence_shard_with_its_vectors_and_language(tmp_path):
     assert languages == ["eng_Latn", "eng_Latn", ""]
 
 
-def test_write_translated_slices_the_rows_into_embeddings_en_shards(tmp_path, monkeypatch):
-    monkeypatch.setattr(pca.embedding, "ROWS_PER_SHARD", 2)
-    rows = pl.DataFrame(
+def _data():
+    """a, b: one French text; c: English; d: not relevant. Translations: b passes, a and e are flagged."""
+    return pl.LazyFrame(
         {
-            "id": ["a", "b", "c"],
-            "text": ["x", "y", "z"],
-            "language": ["fra_Latn"] * 3,
-            "lat": [1.0] * 3,
-            "lon": [2.0] * 3,
+            "id": ["b", "a", "c", "d", "e"],
+            "text_sha256": ["h1", "h1", "h2", "h3", "h4"],
+            "language": ["fra_Latn", "fra_Latn", "eng_Latn", "fra_Latn", "deu_Latn"],
+            "lat": [2.0, 1.0, 3.0, 4.0, 5.0],
+            "lon": [0.0, 0.0, 0.0, 0.0, 0.0],
+            "landuse": [True, True, True, False, True],
+            "translation": ["nllb", "nllb", "original", "nllb", "nllb"],
+            "text_en": ["x en", "x en", "c", "d en", "y en"],
+            "translation_flags": [[], ["wrong_language"], None, [], ["length_ratio_outlier", "truncated"]],
         }
     )
-    monkeypatch.setattr(pca.embedding, "selection", lambda data: rows.lazy())
-    pca.write_translated(rows.lazy(), tmp_path / "t")
-    names = sorted(p.name for p in (tmp_path / "t").iterdir())
-    assert names == ["train-00000-of-00002.parquet", "train-00001-of-00002.parquet"]
-    assert pl.read_parquet(tmp_path / "t" / names[0])["id"].to_list() == ["a", "b"]
-    assert pl.read_parquet(tmp_path / "t" / names[1])["id"].to_list() == ["c"]
 
 
-def test_shard_size_is_the_embedding_one():
-    assert ROWS_PER_SHARD == 50_000
+def test_originals_place_each_relevant_text_once_by_its_smallest_id():
+    assert pca.originals(_data()).collect().rows() == [
+        ("h1", "fra_Latn", 1.0, 0.0),
+        ("h2", "eng_Latn", 3.0, 0.0),
+        ("h4", "deu_Latn", 5.0, 0.0),
+    ]
 
 
-def test_finalize_merges_tags_v1_7_then_deletes_the_bucket(monkeypatch):
+def test_translations_keep_the_passing_ones_keyed_by_the_hash_of_text_en():
+    # "x en" is flagged on a, not on b: it keeps b's place; "y en" fails a check on its only row.
+    assert pca.translations(_data()).rows() == [(sha256_text("x en"), "eng_Latn", 2.0, 0.0)]
+
+
+def test_aligned_lines_the_places_up_with_each_vectors_file(tmp_path):
+    folder = tmp_path / "embeddings"
+    folder.mkdir()
+    pl.DataFrame({"text_sha256": ["h3", "h2", "h1"], "vector": [[0.0]] * 3}).write_parquet(
+        folder / "train-0.parquet"
+    )
+    places = pca.originals(_data()).collect()
+    (shard,) = pca.aligned(places, [folder / "train-0.parquet"], tmp_path / "out")
+    assert pl.read_parquet(shard)["id"].to_list() == ["h2", "h1"]
+
+
+def test_sentence_shards_line_up_both_folders(tmp_path):
+    for folder, key, keys in (
+        ("embeddings", "text_sha256", ["h1"]),
+        ("embeddings_en", "text_en_sha256", [sha256_text("x en")]),
+    ):
+        (tmp_path / "v" / folder).mkdir(parents=True)
+        pl.DataFrame({key: keys, "vector": [[0.0]]}).write_parquet(
+            tmp_path / "v" / folder / "train-00000.parquet"
+        )
+    landuse, translated = pca.sentence_shards(_data(), tmp_path / "v", tmp_path / "s")
+    assert pl.read_parquet(landuse[0])["lat"].to_list() == [1.0]
+    assert pl.read_parquet(translated[0])["lat"].to_list() == [2.0]
+
+
+def test_finalize_merges_tags_v2_5_then_deletes_the_bucket(monkeypatch):
     calls = []
     monkeypatch.setattr(pca.hub, "release", lambda repo, n, name: calls.append(("release", repo, n, name)))
 
@@ -63,7 +94,7 @@ def test_finalize_merges_tags_v1_7_then_deletes_the_bucket(monkeypatch):
             calls.append(("remove",))
 
     pca.finalize(9, Bucket())
-    assert calls == [("release", pca.REPO, 9, "v1.7"), ("remove",)]
+    assert calls == [("release", pca.REPO, 9, "v2.5"), ("remove",)]
 
 
 def test_fetch_themes_brings_each_corpus_outputs_back(tmp_path, monkeypatch):
