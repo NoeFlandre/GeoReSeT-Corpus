@@ -38,7 +38,7 @@ def test_h3_cells_and_parents():
     cells = geo.h3_cells(lon, lat)
     assert cells.dtype == np.uint64
     assert cells.tolist() == [
-        h3.str_to_int(h3.latlng_to_cell(a, o, 5)) for a, o in zip(lat, lon, strict=True)
+        h3.str_to_int(h3.latlng_to_cell(a, o, geo.CELL_RESOLUTION)) for a, o in zip(lat, lon, strict=True)
     ]
     parents = geo.h3_parents(cells, 3)
     assert parents.tolist() == [h3_int.cell_to_parent(int(c), 3) for c in cells]
@@ -109,3 +109,8 @@ def test_edge_labels():
 )
 def test_short(n, expected):
     assert geo.short(n) == expected
+
+
+def test_cell_area_is_the_mean_area_of_the_resolution_to_the_ten_km2():
+    assert geo.cell_area_km2() == "1,770"
+    assert geo.cell_area_km2(5) == "250"

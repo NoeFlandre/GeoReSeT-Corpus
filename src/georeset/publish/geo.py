@@ -15,13 +15,18 @@ import h3.api.basic_int as h3_int
 import numpy as np
 import polars as pl
 
-CELL_RESOLUTION = 5  # the one resolution of every count and map: cells of about 250 km²
+CELL_RESOLUTION = 4  # the one resolution of every count and map: cells of about 1,770 km²
 LATITUDES = (-60, 85)  # the maps' latitude range
 # Natural Earth 1:110m land (public domain, v5.1.2).
 LAND = files("georeset.publish").joinpath("assets/ne_110m_land.geojson")
 # Equal Earth (Šavrič, Patterson and Jenny, 2018).
 _A1, _A2, _A3, _A4 = 1.340264, -0.081106, 0.000893, 0.003796
 _M = np.sqrt(3) / 2
+
+
+def cell_area_km2(resolution: int = CELL_RESOLUTION) -> str:
+    """The mean area of a cell, to the nearest ten km² (``1,770`` at resolution 4)."""
+    return f"{round(h3.average_hexagon_area(resolution, unit='km^2'), -1):,.0f}"
 
 
 def h3_cells(lon: np.ndarray, lat: np.ndarray, resolution: int = CELL_RESOLUTION) -> np.ndarray:

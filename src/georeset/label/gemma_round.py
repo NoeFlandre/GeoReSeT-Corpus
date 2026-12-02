@@ -8,9 +8,11 @@ card        the corpus card with the Gemma round's labels configured and describ
 import polars as pl
 
 from georeset.label import prompt, rounds
+from georeset.label.records import RULE_NO_LETTERS
 
 SLUG = "gemma4-e4b"
 ROUND = rounds.name_for(SLUG, prompt.PROMPT_SHA256)  # gemma4-e4b-p2fb4856
+LFM_ROUND = rounds.name_for(rounds.SLUG, prompt.PROMPT_SHA256)
 MISSING = "missing_generation"
 
 
@@ -26,6 +28,9 @@ def decisions(rows: pl.DataFrame, results: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def decision_of(finish_reason: str, decision: str) -> str:
+    """The rule-decided rows are no; otherwise the model's decision as parsed."""
+    return "no" if finish_reason == RULE_NO_LETTERS else decision
 
 
 def agreement(gemma: pl.DataFrame, lfm: pl.DataFrame) -> dict[str, int]:
@@ -72,3 +77,20 @@ def card(text: str, stats: dict[str, int]) -> str:
     return text.replace(LABELS_ANCHOR, paragraph + LABELS_ANCHOR)
 
 
+def registry_entry(code_commit: str, revision: str, parser_version: str) -> rounds.Round:
+    """The Gemma round's registry entry: its configuration and the code that produced it."""
+    return rounds.Round(
+        name=ROUND,
+        slug=SLUG,
+        config={
+            "model": f"google/gemma-4-E4B-it@{revision}",
+            "prompt_sha256": prompt.PROMPT_SHA256,
+            "chat_template_kwargs": {"enable_thinking": True},
+            "sampling": {"temperature": 1.0, "top_p": 0.95, "top_k": 64, "max_new_tokens": 4096},
+            "answer_close": "<channel|>",
+            "engine": {"disable_radix_cache": False, "dtype": "bfloat16", "random_seed": 0},
+        },
+        prompt_sha256=prompt.PROMPT_SHA256,
+        parser_version=parser_version,
+        code_commits=[code_commit],
+    )

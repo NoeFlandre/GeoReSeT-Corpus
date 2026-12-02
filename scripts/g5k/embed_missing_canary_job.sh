@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# GPU job, once, before the work: the method must reproduce the stored vectors.
+# GPU job, once: the method must reproduce the stored vectors before any worker runs.
 set -euo pipefail
-source "$(dirname "$0")/env.sh"
-"$UV" sync --project "$SRC" --frozen --no-dev --extra embed --quiet
+source "$(dirname "$0")/embed_missing_env.sh"
+MODEL="/dev/shm/georeset-model-${OAR_JOB_ID:-$$}"
+cp -r "$HOME/georeset-embed/model" "$MODEL"
 nvidia-smi --query-gpu=name,memory.total --format=csv,noheader
-"$UV" run --project "$SRC" --frozen --no-sync georeset embed-missing-canary --scratch "$WORK/scratch"
+"$GEORESET" embed-missing-canary --queue "$QUEUE" --model "$MODEL"

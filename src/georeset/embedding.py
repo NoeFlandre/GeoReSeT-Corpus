@@ -109,10 +109,10 @@ def embed_shard(encode: Encode, work: pl.DataFrame) -> pa.Table:
     return vectors_table(work, encode(work["text"].to_list()))
 
 
-def encoder(dtype: str) -> Encode:
+def encoder(dtype: str, model_path: str = themes.MODEL) -> Encode:
     from sentence_transformers import SentenceTransformer  # ty: ignore[unresolved-import]
 
-    model = SentenceTransformer(themes.MODEL, device="cuda", model_kwargs={"dtype": dtype})
+    model = SentenceTransformer(model_path, device="cuda", model_kwargs={"dtype": dtype})
     model.max_seq_length = themes.MAX_TOKENS
 
     def encode(texts: list[str]) -> np.ndarray:

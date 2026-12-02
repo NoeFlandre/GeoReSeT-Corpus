@@ -187,7 +187,7 @@ def test_cell_means_average_each_text_in_its_cell_once(tmp_path):
     import h3.api.basic_int as h3_int
 
     cell = int(geo.h3_cells(np.array([2.35]), np.array([48.85]))[0])
-    parent = h3_int.cell_to_parent(cell, 4)
+    parent = h3_int.cell_to_parent(cell, geo.CELL_RESOLUTION - 1)
     near = np.array(sorted(h3_int.cell_to_children(parent, geo.CELL_RESOLUTION))[:2], np.uint64)
     lat, lon = np.array([h3_int.cell_to_latlng(int(c)) for c in near]).T
     rows = pl.DataFrame(

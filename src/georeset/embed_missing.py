@@ -1,13 +1,14 @@
 """Embed the relevant sentences that have no vector yet, as the others were.
 
-    plan (CPU job)     the relevant sentences (LFM or Gemma ``yes``) with no vector yet, in ``embeddings``
-                       (``text_sha256``) or ``embeddings_en`` (``text_en_sha256``): work shards in the
-                       private bucket ``BUCKET``, the targets, a canary, and a pull request for the vectors
-    canary (GPU job)   re-embeds the canary texts: they must come back as their stored vectors
-    work (GPU jobs)    ``georeset.workqueue``, bf16 only: each shard's vectors go to the pull request as
-                       one file; the bucket keeps only a small summary of it
-    check (CPU job)    the new keys of the pull request are exactly the targets, each once, as float16
-    finalize           merges the pull request, tags ``TAG``, deletes the bucket
+    plan (CPU job)       the relevant sentences (LFM or Gemma ``yes``) with no vector yet, in ``embeddings``
+                         (``text_sha256``) or ``embeddings_en`` (``text_en_sha256``): work items in the site's
+                         queue, the targets, a canary, and a pull request for the vectors
+    model (CPU job)      the embedding model's files, once per site
+    canary (GPU job)     re-embeds the canary texts: they must come back as their stored vectors
+    work (GPU jobs)      ``embed_queue.work``: claims items and writes their vectors to the queue's outbox
+    commit (controller)  the one committer: outbox files to the pull request, in batches
+    check (CPU job)      the new keys of the pull request are exactly the targets, each once, as float16
+    finalize             merges the pull request, tags ``TAG``, removes the queue
 
 The vectors come from ``embedding.encoder``, the one the existing folders came from.
 """
@@ -16,7 +17,6 @@ import json
 import shutil
 import time
 from collections.abc import Callable
-from functools import partial
 from pathlib import Path
 from urllib.parse import quote
 
@@ -24,29 +24,26 @@ import numpy as np
 import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import HfApi, HfFileSystem
+from huggingface_hub import CommitOperationAdd, HfApi, HfFileSystem, snapshot_download
 
-from georeset import embedding, hub, workqueue
+from georeset import embed_queue, embedding, hub
+from georeset.embed_queue import KEY_COLUMN, Queue
 from georeset.label import attach, gemma_round
 from georeset.label.text import sha256_text
-from georeset.translate.store import Bucket
+from georeset.publish import themes
 
 REPO = "NoeFlandre/GeoReSeT-Corpus"
 BASE = "v2.3"  # the release the plan reads
-BUCKET = "NoeFlandre/georeset-embed-missing"
 TAG = "v2.4"
 PR_TITLE = "Add the vectors of the relevant sentences that had none: embeddings and embeddings_en"
-MEMORY_GB = 16
 ROWS_PER_SHARD = 200_000
 CANARY_ROWS = 200
+COMMIT_FILES = 100  # files per commit; the Hub allows about 128 commits an hour per repository
 MIN_COSINE = 0.999  # the stored vectors: bf16 batches differ in padding only
 DIM = 1024
 FOLDERS = {"orig": "embeddings", "en": "embeddings_en"}  # track -> folder
-KEYS = {"embeddings": "text_sha256", "embeddings_en": "text_en_sha256"}  # folder -> key column
 DECISIONS = ["id", "text_sha256", "decision"]
 TEXTS = ["id", "text", "text_en"]
-
-Encode = Callable[[list[str]], np.ndarray]
 
 
 def retry[T](load: Callable[[], T], tries: int = 10, wait_s: float = 120) -> T:
@@ -106,7 +103,7 @@ def relevant(lfm: pl.DataFrame, gemma: pl.DataFrame) -> pl.DataFrame:
 
 def stored(remote, folder: str) -> pl.Series:
     """The keys of a folder's vectors, one per row."""
-    column = KEYS[folder]
+    column = KEY_COLUMN[folder]
     frames = [pl.DataFrame(remote.read(path, [column])) for path in remote.files(folder)]
     return pl.concat(frames)[column] if frames else pl.Series(column, [], dtype=pl.String)
 
@@ -121,34 +118,23 @@ def targets(texts: pl.DataFrame, have: dict[str, pl.Series]) -> dict[str, pl.Dat
         {"key": [sha256_text(t) for t in english_rows["text_en"].to_list()], "text": english_rows["text_en"]}
     )
     original = texts.select(key=pl.col("text_sha256"), text=pl.col("text"))
-    out = {"orig": original, "en": english}
     result = {}
-    for track, frame in out.items():
-        new = frame.unique("key").filter(~pl.col("key").is_in(have[track])).sort("key")
-        result[track] = new
+    for track, frame in {"orig": original, "en": english}.items():
+        result[track] = frame.unique("key").filter(~pl.col("key").is_in(have[track])).sort("key")
     mismatch = sum(sha256_text(t) != k for k, t in zip(result["orig"]["key"], result["orig"]["text"], strict=True))
     if mismatch:
         raise ValueError(f"{mismatch} texts do not hash to their text_sha256")
     return result
 
 
-def shards(track: str, rows: pl.DataFrame, scratch: Path, size: int = ROWS_PER_SHARD) -> list[tuple[Path, str]]:
-    """``rows`` in work shards of ``size``, each naming its folder and part: ``(local, remote)`` pairs."""
+def write_items(track: str, rows: pl.DataFrame, queue: Queue, size: int = ROWS_PER_SHARD) -> None:
+    """``rows`` as work items of ``size`` rows, each naming its folder and part, in the queue."""
     folder = FOLDERS[track]
-    scratch.mkdir(parents=True, exist_ok=True)
-    pairs = []
+    queue.ensure()
     for i, start in enumerate(range(0, rows.height, size)):
         part = f"{track}-{i:05d}"
-        path = scratch / f"{part}.parquet"
         frame = rows.slice(start, size).with_columns(folder=pl.lit(folder), part=pl.lit(part))
-        frame.select("folder", "part", "key", "text").write_parquet(path)
-        pairs.append((path, f"work/{track}/{i:05d}.parquet"))
-    return pairs
-
-
-def vectors_table(column: str, keys: list[str], vectors: np.ndarray) -> pa.Table:
-    """``column`` and ``vector`` (a fixed-size list of float16), as in the folders on the Hub."""
-    return pa.table({column: pa.array(keys, pa.string()), "vector": embedding.vector_column(vectors)})
+        frame.select("folder", "part", "key", "text").write_parquet(queue.items / embed_queue.item_name(folder, part))
 
 
 def cosines(stored_vectors: np.ndarray, fresh: np.ndarray) -> np.ndarray:
@@ -156,49 +142,20 @@ def cosines(stored_vectors: np.ndarray, fresh: np.ndarray) -> np.ndarray:
     return dot / (np.linalg.norm(stored_vectors, axis=1) * np.linalg.norm(fresh, axis=1))
 
 
-def send(api: HfApi, pr: int, local: Path, name: str, tries: int = 8) -> None:
-    """Upload a file to a pull request's branch."""
-
-    def upload() -> None:
-        api.upload_file(
-            path_or_fileobj=local,
-            path_in_repo=name,
-            repo_id=REPO,
-            repo_type="dataset",
-            revision=f"refs/pr/{pr}",
-            commit_message=f"Embeddings: {name}",
-        )
-
-    retry(upload, tries=tries, wait_s=30)
+def read_plan(queue: Queue) -> dict:
+    return json.loads((queue.root / "plan.json").read_text())
 
 
-def publish(encode: Encode, send_file: Callable[[Path, str], None], scratch: Path, work: pl.DataFrame) -> pl.DataFrame:
-    """A work shard's vectors, uploaded as one file of its folder; the summary is what the bucket keeps."""
-    folder, part = work["folder"][0], work["part"][0]
-    table = vectors_table(KEYS[folder], work["key"].to_list(), encode(work["text"].to_list()))
-    local = scratch / "vectors.parquet"
-    pq.write_table(table, local, compression="zstd")
-    name = f"{folder}/train-{part}.parquet"
-    send_file(local, name)
-    return pl.DataFrame({"path": [name], "rows": [table.num_rows]})
-
-
-def read_plan(scratch: Path, bucket: Bucket) -> dict:
-    scratch.mkdir(parents=True, exist_ok=True)
-    bucket.get([("plan.json", scratch / "plan.json")])
-    return json.loads((scratch / "plan.json").read_text())
-
-
-def pr_remote(scratch: Path, bucket: Bucket) -> HubRemote:
+def pr_remote(queue: Queue) -> HubRemote:
     """The pull request the plan opened, as a revision to read."""
-    return HubRemote(f"refs/pr/{read_plan(scratch, bucket)['pr']}")
+    return HubRemote(f"refs/pr/{read_plan(queue)['pr']}")
 
 
-def plan(scratch: Path, bucket: Bucket, remote, title: str = PR_TITLE) -> dict:
-    """Upload the work shards, the targets, the canary and ``plan.json`` (the mark that planning is done)."""
-    bucket.create()
-    if bucket.files("plan.json"):
-        return read_plan(scratch, bucket)
+def plan(queue: Queue, remote, title: str = PR_TITLE) -> dict:
+    """Write the work items, the targets, the canary and ``plan.json`` (the mark that planning is done)."""
+    queue.ensure()
+    if (queue.root / "plan.json").exists():
+        return read_plan(queue)
     rel = relevant(
         pl.DataFrame(remote.read(f"labels/{attach.CURRENT}/decisions.parquet", DECISIONS)),
         pl.DataFrame(remote.read(f"labels/{gemma_round.ROUND}/decisions.parquet", DECISIONS)),
@@ -209,19 +166,15 @@ def plan(scratch: Path, bucket: Bucket, remote, title: str = PR_TITLE) -> dict:
     )
     canary = canary_rows(remote, texts)
     todo = targets(texts, have)
-    scratch.mkdir(parents=True, exist_ok=True)
-    pairs, keys = [], []
+    keys = []
     for track, rows in todo.items():
-        pairs += shards(track, rows, scratch / "work")
+        write_items(track, rows, queue)
         keys.append(rows.select(track=pl.lit(track), key=pl.col("key")))
-    targets_file, canary_file = scratch / "targets.parquet", scratch / "canary.parquet"
-    pl.concat(keys).write_parquet(targets_file)
-    pq.write_table(canary, canary_file)
-    bucket.put([*pairs, (targets_file, "targets.parquet"), (canary_file, "canary.parquet")])
+    pl.concat(keys).write_parquet(queue.root / "targets.parquet")
+    pq.write_table(canary, queue.root / "canary.parquet")
     summary = {"base": remote.ref, "pr": remote.open_pull_request(title)}
     summary.update({track: rows.height for track, rows in todo.items()})
-    bucket.put([(json.dumps(summary).encode(), "plan.json")])
-    shutil.rmtree(scratch)
+    (queue.root / "plan.json").write_text(json.dumps(summary))
     return summary
 
 
@@ -240,14 +193,16 @@ def canary_rows(remote, texts: pl.DataFrame) -> pa.Table:
     )
 
 
-def canary(scratch: Path, bucket: Bucket) -> str:
+def model(dest: Path) -> str:
+    """The embedding model's files, downloaded once per site; workers load them from there."""
+    return str(snapshot_download(themes.MODEL, local_dir=dest))
+
+
+def canary(queue: Queue, model_path: str) -> str:
     """Re-embed the canary texts: they must come back as their stored vectors (cosine >= ``MIN_COSINE``)."""
-    scratch.mkdir(parents=True, exist_ok=True)
-    local = scratch / "canary.parquet"
-    bucket.get([("canary.parquet", local)])
-    table = pq.read_table(local)
+    table = pq.read_table(queue.root / "canary.parquet")
     texts = table["text"].to_pylist()
-    fresh = embedding.encoder("bfloat16")(texts).astype(np.float32)
+    fresh = embedding.encoder("bfloat16", model_path)(texts).astype(np.float32)
     stored_vectors = np.array(table["vector"].to_pylist(), dtype=np.float32)
     low = float(cosines(stored_vectors, fresh).min())
     if low < MIN_COSINE:
@@ -255,28 +210,39 @@ def canary(scratch: Path, bucket: Bucket) -> str:
     return f"canary ok: {len(texts)} texts, lowest cosine {low:.5f}"
 
 
-def pending(bucket: Bucket) -> str:
-    """The dispatcher's work item (``g5k-dispatch``): bf16 GPUs only, as the stored vectors are bf16."""
-    return workqueue.pending(bucket, key="embed-missing", memory_gb=MEMORY_GB, fp16_ok=False)
+def work(queue: Queue, job: str, model_path: str, minutes: float) -> int:
+    """Embed claimed items on this node's GPU until the time budget runs out; returns how many."""
+    return embed_queue.work(queue, job, embedding.encoder("bfloat16", model_path), minutes * 60)
 
 
-def work(scratch: Path, bucket: Bucket, offset: int, budget_s: float) -> int:
-    """Embed work shards on this node's GPU until the time budget runs out."""
-    scratch.mkdir(parents=True, exist_ok=True)
-    pr = read_plan(scratch, bucket)["pr"]
-    send_file = partial(send, HfApi(), pr)
-    transform = partial(publish, embedding.encoder("bfloat16"), send_file, scratch)
-    return workqueue.Worker(bucket, transform, scratch, offset, budget_s).run()
+def commit(queue: Queue, api: HfApi, pr: int, limit: int = COMMIT_FILES) -> int:
+    """One commit of finished vectors to the pull request; their outbox files go once it is in."""
+    files = queue.committable(limit)
+    if not files:
+        return 0
+    operations = [CommitOperationAdd(path_in_repo=queue.hub_path(f), path_or_fileobj=f) for f in files]
+    retry(
+        lambda: api.create_commit(
+            REPO,
+            operations=operations,
+            repo_type="dataset",
+            revision=f"refs/pr/{pr}",
+            commit_message=f"Embeddings: {len(files)} files",
+        ),
+        tries=6,
+        wait_s=60,
+    )
+    for f in files:
+        f.unlink()
+    return len(files)
 
 
-def check(scratch: Path, bucket: Bucket, remote) -> list[str]:
+def check(queue: Queue, remote) -> list[str]:
     """What is wrong with the pull request's new vectors against the targets; empty when it fits."""
-    scratch.mkdir(parents=True, exist_ok=True)
-    bucket.get([("targets.parquet", scratch / "targets.parquet")])
-    expected_all = pl.read_parquet(scratch / "targets.parquet")
+    expected_all = pl.read_parquet(queue.root / "targets.parquet")
     problems = []
     for track, folder in FOLDERS.items():
-        column = KEYS[folder]
+        column = KEY_COLUMN[folder]
         expected = expected_all.filter(pl.col("track") == track)["key"]
         new = [p for p in remote.files(folder) if p.rsplit("/", 1)[-1].startswith(f"train-{track}-")]
         for path in new:
@@ -296,8 +262,7 @@ def check(scratch: Path, bucket: Bucket, remote) -> list[str]:
     return problems
 
 
-def finalize(scratch: Path, bucket: Bucket) -> None:
-    """Merge the reviewed pull request, tag the release, delete the bucket."""
-    summary = read_plan(scratch, bucket)
-    hub.release(REPO, summary["pr"], TAG)
-    bucket.remove()
+def finalize(queue: Queue) -> None:
+    """Merge the reviewed pull request, tag the release, remove the queue."""
+    hub.release(REPO, read_plan(queue)["pr"], TAG)
+    shutil.rmtree(queue.root)

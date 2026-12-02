@@ -50,6 +50,13 @@ def raw_rows(corpus: pl.DataFrame, generations: pl.DataFrame) -> pl.DataFrame:
     )
 
 
+def disagreeing(corpus: pl.DataFrame, generations: pl.DataFrame) -> pl.DataFrame:
+    """The rows whose raw output the parser reads differently from the label, with the output to inspect."""
+    judged = _judged(corpus, generations)
+    differs = pl.col("raw_output").is_not_null() & (pl.col("model_decision") != pl.col("decision"))
+    return judged.filter(differs).select(
+        "id", *KEYS, "decision", "model_decision", "failure", "finish_reason", "truncated", "raw_output"
+    )
 
 
 def agreement(corpus: pl.DataFrame, generations: pl.DataFrame) -> dict[str, int]:

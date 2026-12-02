@@ -107,7 +107,7 @@ georeset fuse ...                                         card: maps, legends
 self-contained (PEP 723 dependencies): `microsoft/harrier-oss-v1-0.6b` in bf16, the instruction
 `Identify the land use or land cover described`, L2-normalised vectors stored as float16. Shards already on
 the Hub are skipped, so jobs can be killed, resubmitted or run on several GPUs at once.
-Maps use the Equal Earth projection (`georeset.publish.geo`) and a single H3 resolution, 5 (about 250 km²):
+Maps use the Equal Earth projection (`georeset.publish.geo`) and a single H3 resolution, 4 (about 1,770 km²):
 every count and every map is per resolution-5 cell. Each text counts once, in its own cell (a scene
 description counts in every cell where its scene has photos), and each cell takes the mean embedding of its
 texts; those with fewer than 20 sentences (10 scene descriptions) are dropped and PCA is fitted on the rest.
@@ -117,7 +117,7 @@ the PCA only: its maps and each component's share of variance, with no axis name
 ## Explorer Space
 
 [An interactive map](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Corpus-Fused) of the fused dataset,
-on the same two layers: numbers per H3 cell of resolution 5, each cell on its own (no zoom levels, no coarser
+on the same two layers: numbers per H3 cell of resolution 4, each cell on its own (no zoom levels, no coarser
 cells, nothing averaged over other cells). The PCA colours are each resolution-5 cell's own colour. It shows only
 the sentences the labelling round decides are relevant
 (`decision` yes), from every source or one; layers: those sentences, scene photos, their most frequent

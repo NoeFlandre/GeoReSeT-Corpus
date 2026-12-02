@@ -562,6 +562,7 @@ def pca_parts(ctx: Context) -> dict[str, str]:
         "hexagons": fmt(landuse.hexagons),
         "pool_hexagons": fmt(pool.hexagons),
         "min_texts": fmt(landuse.corpus.min_texts),
+        "cell_area": geo.cell_area_km2(),
         "landuse_block": _pca_block(landuse),
         "pool_block": _pca_block(pool),
     }
@@ -591,13 +592,22 @@ def _optional_parts(ctx: Context) -> dict[str, str]:
     return values
 
 
+METHOD_PARTS = ("scenes_method", "translation_method", "themes_method", "english_method")
+
+
+def _method_steps(parts: dict[str, str]) -> str:
+    """The method steps, one per line; a part with nothing in it (no scenes, no translations) leaves none."""
+    return "\n".join(parts.get(name, "") for name in METHOD_PARTS if parts.get(name, ""))
+
+
 def render(ctx: Context) -> str:
     total = _total(ctx)
     template = Template(TEMPLATE.read_text())
     languages = sorted({lang for _, lang in ctx.partitions})
     kind = flavor(ctx)
+    optional = _optional_parts(ctx)
     return template.substitute(
-        _optional_parts(ctx),
+        optional | {"method_steps": _method_steps(optional)},
         front_matter=_front_matter(ctx),
         title=kind.title,
         hero_alt=kind.hero_alt,

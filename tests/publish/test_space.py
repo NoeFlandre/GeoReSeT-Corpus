@@ -11,10 +11,10 @@ CAPE = (-33.9, 18.4)
 
 
 def _sibling(lat: float, lon: float) -> tuple[float, float]:
-    """The centre of another resolution-5 cell under the same resolution-4 cell."""
-    cell = h3_int.latlng_to_cell(lat, lon, 5)
-    parent = h3_int.cell_to_parent(cell, 4)
-    other = next(c for c in sorted(h3_int.cell_to_children(parent, 5)) if c != cell)
+    """The centre of another cell of the resolution, under the same coarser cell."""
+    cell = h3_int.latlng_to_cell(lat, lon, geo.CELL_RESOLUTION)
+    parent = h3_int.cell_to_parent(cell, geo.CELL_RESOLUTION - 1)
+    other = next(c for c in sorted(h3_int.cell_to_children(parent, geo.CELL_RESOLUTION)) if c != cell)
     return h3_int.cell_to_latlng(other)
 
 
@@ -77,7 +77,7 @@ def _work(tmp_path):
 
 def test_sentence_cells_count_per_cell_and_language():
     counts, languages = space.sentence_cells(_data())
-    paris = h3_int.latlng_to_cell(*PARIS, 5)
+    paris = h3_int.latlng_to_cell(*PARIS, geo.CELL_RESOLUTION)
     row = counts.filter(cell=paris).row(0, named=True)
     # Relevant sentences only: the bakery (Wikipedia, not relevant) is left out.
     assert row == {
@@ -99,25 +99,25 @@ def test_build_writes_every_resolution_samples_and_manifest(tmp_path):
     manifest = json.loads((out / "manifest.json").read_text())
     assert manifest["revision"] == "abc123" and manifest["dataset"] == "me/data"
     assert manifest["folders"] == commits
-    assert manifest["resolutions"] == [5]
+    assert manifest["resolutions"] == [geo.CELL_RESOLUTION]
     assert manifest["languages"][0] == "fra_Latn"
     assert set(manifest["pca"]["landuse"]) == {"what", "explained"}
     assert not (out / "r4.parquet").exists()
     r5 = pl.concat(pl.read_parquet(p) for p in (out / "r5").glob("*.parquet"))
     assert r5.schema["relevant"] == pl.Int32 and "sentences" not in r5.columns and "share" not in r5.columns
-    row = r5.filter(cell=format(h3_int.latlng_to_cell(*PARIS, 5), "x")).row(0, named=True)
+    row = r5.filter(cell=format(h3_int.latlng_to_cell(*PARIS, geo.CELL_RESOLUTION), "x")).row(0, named=True)
     assert row["relevant"] == 2 and row["language"] == "fra_Latn"
     # PCA: the cell's own scores (0, 0, 0.5) scaled between the display limits (2nd and 98th percentiles:
     # ±1.92, ±0.96, ±0.96), packed as r << 16 | g << 8 | b.
     packed = row["pca_landuse"]
     assert (packed >> 16 & 255, packed >> 8 & 255, packed & 255) == (128, 128, 194)
     # Its neighbour has no scores of its own, so no colour; Cape Town has 2 texts, under PCA_MIN.
-    near = r5.filter(cell=format(h3_int.latlng_to_cell(*_sibling(*PARIS), 5), "x"))
+    near = r5.filter(cell=format(h3_int.latlng_to_cell(*_sibling(*PARIS), geo.CELL_RESOLUTION), "x"))
     assert near["relevant"].to_list() == [1] and near["pca_landuse"].to_list() == [None]
-    assert r5.filter(cell=format(h3_int.latlng_to_cell(*CAPE, 5), "x"))["pca_landuse"].null_count() == 1
+    assert r5.filter(cell=format(h3_int.latlng_to_cell(*CAPE, geo.CELL_RESOLUTION), "x"))["pca_landuse"].null_count() == 1
     assert manifest["chunks"] and all((out / "r5" / f"{c}.parquet").is_file() for c in manifest["chunks"])
     samples = pl.concat(pl.read_parquet(p) for p in (out / "samples").glob("*.parquet"))
-    paris5 = format(h3_int.latlng_to_cell(*PARIS, 5), "x")
+    paris5 = format(h3_int.latlng_to_cell(*PARIS, geo.CELL_RESOLUTION), "x")
     here = samples.filter(cell=paris5)
     assert sorted(here["text"].to_list()) == [
         "Fields and woods along the river, then vineyards.",
