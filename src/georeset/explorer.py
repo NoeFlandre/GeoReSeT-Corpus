@@ -4,12 +4,13 @@
 
 * ``cells.parquet``: every H3 cell (resolution ``RESOLUTION``) holding relevant sentences, with their count
   in total and per source over the whole release, and how many of them are in the sample;
-* ``sentences.parquet``: the sample, ``SENTENCE_COLUMNS``, one row per sentence. It holds the relevant
+* ``sentences.parquet``: the sample, ``SENTENCE_COLUMNS``, one row per distinct text. It holds the relevant
   sentences with a vector in ``embeddings``, at most the same number per (cell, source) pair, chosen by
   ``id`` (a hash, so an unbiased draw): sparse places and small sources keep all theirs;
 * ``index.faiss``: up to two vectors per sampled sentence, its text's (``embeddings``) and its English
-  translation's (``embeddings_en``), under ``vector_id(row, kind)``. A sentence already in English has one;
-  so a query in any language meets a sentence in either;
+  translation's (``embeddings_en``), under ``vector_id(row, kind)``, both found by the SHA-256 of their text
+  (``embed_queue.KEY_COLUMN``). A sentence already in English has one; so a query in any language meets a
+  sentence in either;
 * ``manifest.json``: the release, and the model and instruction to embed queries with.
 
 The vectors are inner-product searchable (they are L2-normalised). ``FACTORY`` compresses them to a few
@@ -25,7 +26,9 @@ import polars as pl
 import pyarrow.compute as pc
 import pyarrow.dataset as ds
 
+from georeset.embed_queue import KEY_COLUMN
 from georeset.label import attach
+from georeset.label.text import sha256_text
 from georeset.publish import geo, themes
 
 RESOLUTION = geo.CELL_RESOLUTION
@@ -51,9 +54,10 @@ def row_of(vector: int) -> int:
 
 
 def relevant(release: Path) -> pl.LazyFrame:
-    """The release's rows labelled relevant (``landuse`` true)."""
-    data = attach.landuse(pl.scan_parquet(release / "data" / "*" / "*" / "*.parquet"), release)
-    return data.filter(pl.col("landuse"))
+    """The release's rows labelled relevant by the current round, with their ``text_sha256``."""
+    labels = pl.scan_parquet(release / "labels" / attach.CURRENT / "decisions.parquet")
+    yes = labels.filter(pl.col("decision") == "yes").select("id", "text_sha256")
+    return pl.scan_parquet(release / "data" / "*" / "*" / "*.parquet").join(yes, on="id")
 
 
 def _with_cells(rows: pl.DataFrame) -> pl.DataFrame:
@@ -85,14 +89,17 @@ def cap(sizes: np.ndarray, target: int) -> int:
 
 
 def sample(rows: pl.LazyFrame, embeddings: Path, target: int = SAMPLE) -> pl.DataFrame:
-    """At most ``cap`` rows with a vector per (cell, source), the smallest ``id``s; sorted by ``id``."""
-    embedded = pl.scan_parquet(embeddings / "*.parquet").select("id")
+    """At most ``cap`` texts with a vector per (cell, source), the smallest ``id``s; sorted by ``id``.
+
+    A text written more than once counts once, at the row with its smallest ``id``.
+    """
+    embedded = pl.scan_parquet(embeddings / "*.parquet").select(text_sha256=KEY_COLUMN["embeddings"])
     pool = (
-        rows.join(embedded, on="id", how="semi")
-        .select("id", "source", "lat", "lon")
+        rows.join(embedded, on="text_sha256", how="semi")
+        .select("id", "text_sha256", "source", "lat", "lon")
         .collect(engine="streaming")
     )
-    pool = _with_cells(pool)
+    pool = _with_cells(pool.sort("id").unique("text_sha256", keep="first"))
     keep = cap(pool.group_by("cell", "source").len()["len"].to_numpy(), target)
     chosen = pool.filter(pl.col("id").rank("ordinal").over("cell", "source") <= keep).select("id", "cell")
     picked = rows.join(chosen.lazy(), on="id").select(SENTENCE_COLUMNS)
@@ -100,32 +107,31 @@ def sample(rows: pl.LazyFrame, embeddings: Path, target: int = SAMPLE) -> pl.Dat
 
 
 def _fetch(folder: Path, keys: pl.DataFrame) -> tuple[np.ndarray, np.ndarray]:
-    """The vectors of ``folder`` whose ``id`` is in ``keys`` (``vector``: index id, ``id``), as float32."""
-    wanted = pc.field("id").isin(keys["id"].unique().to_arrow())
-    table = ds.dataset(folder, format="parquet").to_table(columns=["id", "vector"], filter=wanted)
-    found = pl.DataFrame({"id": table["id"].to_numpy(zero_copy_only=False)}).with_row_index("at")
-    order = keys.join(found, on="id").sort("vector")
+    """The vectors of ``folder`` for ``keys`` (``vector``: index id, ``key``: text hash), as float32."""
+    column = KEY_COLUMN[folder.name]
+    wanted = pc.field(column).isin(keys["key"].unique().to_arrow())
+    table = ds.dataset(folder, format="parquet").to_table(columns=[column, "vector"], filter=wanted)
+    found = pl.DataFrame({"key": table[column].to_numpy(zero_copy_only=False)}).with_row_index("at")
+    order = keys.join(found, on="key").sort("vector")
     column = table["vector"].combine_chunks()
     flat = column.flatten().to_numpy(zero_copy_only=False).reshape(len(column), column.type.list_size)
     return order["vector"].to_numpy(), flat[order["at"].to_numpy()].astype(np.float32)
 
 
-def vectors(sentences: pl.DataFrame, rows: pl.LazyFrame, release: Path) -> tuple[np.ndarray, np.ndarray]:
-    """Index ids and vectors of the sample: each row's text vector, and its translation's when translated.
-
-    A translation's vector is found by text: ``embeddings_en`` keeps one ``id`` per distinct ``text_en``.
-    """
+def _keys(sentences: pl.DataFrame, column: str, kind: int) -> pl.DataFrame:
+    """Each row's index id for ``kind`` and the SHA-256 of its ``column`` (English: translated rows only)."""
     numbered = sentences.with_row_index("row")
-    own = numbered.select(vector=vector_id(pl.col("row"), TEXT), id="id")
-    english_keys = pl.scan_parquet(release / "embeddings_en" / "*.parquet").select("id")
-    english_texts = rows.join(english_keys, on="id", how="semi").select("id", "text_en")
-    translated = numbered.filter(pl.col("translation") == "nllb").select("row", "text_en")
-    theirs = english_texts.join(translated.lazy(), on="text_en").select(
-        vector=vector_id(pl.col("row"), ENGLISH), id="id"
-    )
+    if kind == ENGLISH:
+        numbered = numbered.filter(pl.col("translation") == "nllb")
+    key = pl.col(column).map_elements(sha256_text, return_dtype=pl.String)
+    return numbered.select(vector=vector_id(pl.col("row"), kind).cast(pl.Int64), key=key)
+
+
+def vectors(sentences: pl.DataFrame, release: Path) -> tuple[np.ndarray, np.ndarray]:
+    """Index ids and vectors of the sample: each row's text vector, and its translation's when translated."""
     parts = [
-        _fetch(release / "embeddings", own.cast({"vector": pl.Int64})),
-        _fetch(release / "embeddings_en", theirs.collect(engine="streaming").cast({"vector": pl.Int64})),
+        _fetch(release / "embeddings", _keys(sentences, "text", TEXT)),
+        _fetch(release / "embeddings_en", _keys(sentences, "text_en", ENGLISH)),
     ]
     return np.concatenate([p[0] for p in parts]), np.concatenate([p[1] for p in parts])
 
@@ -158,7 +164,7 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
     sampled = sentences.group_by("cell").agg(sampled=pl.len().cast(pl.Int64))
     cells = cell_counts(rows).join(sampled, on="cell", how="left").fill_null(0)
     cells.write_parquet(out / "cells.parquet")
-    ids, matrix = vectors(sentences, rows, release)
+    ids, matrix = vectors(sentences, release)
     faiss.write_index(index(matrix, ids, factory), str(out / "index.faiss"))
     manifest = {
         "revision": revision,
