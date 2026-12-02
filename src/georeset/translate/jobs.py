@@ -14,7 +14,7 @@ from pathlib import Path
 import polars as pl
 
 from georeset import hub, workqueue
-from georeset.build import fuse
+from georeset.build import release
 from georeset.translate import assemble, models, plan, route, worker
 from georeset.translate.store import Bucket
 
@@ -127,7 +127,7 @@ def assemble_all(out: Path, work: Path, scratch: Path) -> None:  # pragma: no co
     bucket = Bucket()
     if bucket.files("work/"):
         raise RuntimeError("work shards are left: translation is not finished")
-    fuse.fetch_corpus(REPO, rev, out, work)
+    release.fetch_corpus(REPO, rev, out, work)
     for unit in plan.units(hub.list_files(REPO, rev)):
         print(f"{unit}: {assemble_unit(unit, out, bucket, scratch)} shards", flush=True)
     (work / "translation.json").write_text(json.dumps(summary(bucket, scratch, rev), indent=2))

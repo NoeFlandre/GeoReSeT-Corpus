@@ -32,7 +32,7 @@ translate = [
     "nvidia-cublas-cu12; sys_platform == 'linux'",
     "nvidia-cudnn-cu12>=9,<10; sys_platform == 'linux'",
 ]
-# Grid'5000 job environments only: the sentence embedder (as in scripts/embed.py).
+# Grid'5000 job environments only: the sentence embedder.
 embed = ["sentence-transformers>=5.1", "torch>=2.8"]
 # Grid'5000 CPU jobs only: the explorer Space's search index.
 explorer = ["faiss-cpu>=1.12"]

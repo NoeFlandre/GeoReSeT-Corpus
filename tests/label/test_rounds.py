@@ -1,7 +1,5 @@
 import json
 
-import pytest
-
 from georeset.label import config, parse, prompt, rounds
 
 
@@ -42,47 +40,6 @@ def test_registry_keeps_every_round_it_is_given(tmp_path):
     path = tmp_path / "rounds.json"
     rounds.write_registry(path, {first.name: first, second.name: second})
     assert set(rounds.read_registry(path)) == {first.name, second.name}
-
-
-def recorded(**overrides):
-    base = {
-        "config_fingerprint": ["71dd"],
-        "model": ["LiquidAI/LFM2.5-2.6B@654f946"],
-        "draft": ["LiquidAI/LFM2.5-2.6B-DSpark@458c"],
-        "sglang_version": ["0.5.20"],
-        "serving_fingerprint": ["s2", "s1"],
-        "gpu": ["NVIDIA L40S", "NVIDIA A40"],
-        "code_commit": ["c2", "c1"],
-    }
-    base.update(overrides)
-    return base
-
-
-def test_backfilled_round_keeps_one_output_configuration_and_lists_what_ran_it():
-    found = rounds.backfilled(recorded())
-    assert found.name == "lfm25-dspark-p2fb4856"
-    assert found.config == {
-        "config_fingerprint": "71dd",
-        "model": "LiquidAI/LFM2.5-2.6B@654f946",
-        "draft": "LiquidAI/LFM2.5-2.6B-DSpark@458c",
-        "sglang_version": "0.5.20",
-        "serving_fingerprint": ["s1", "s2"],
-        "gpu": ["NVIDIA A40", "NVIDIA L40S"],
-    }
-    assert found.code_commits == ["c1", "c2"]
-
-
-@pytest.mark.parametrize("field", ["config_fingerprint", "model", "draft", "sglang_version"])
-def test_backfilled_round_refuses_two_output_configurations(field):
-    with pytest.raises(ValueError, match="refusing to pick one"):
-        rounds.backfilled(recorded(**{field: ["a", "b"]}))
-
-
-def test_backfilled_round_refuses_a_missing_output_configuration():
-    fields = recorded()
-    del fields["model"]
-    with pytest.raises(ValueError, match="0 values for model"):
-        rounds.backfilled(fields)
 
 
 def test_add_keeps_the_registered_rounds_and_adds_the_new_one(tmp_path):

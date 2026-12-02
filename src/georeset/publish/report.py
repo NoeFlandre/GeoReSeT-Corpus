@@ -21,33 +21,10 @@ SENTENCE_MAPS = {
 }
 TOP_LANGUAGES = 20
 HERO = files("georeset.publish").joinpath("assets/hero.png")
-FUSED_HERO = files("georeset.publish").joinpath("assets/hero_fused.png")
-TOP_LABELS = 10
 
 
 def partitions(out: Path) -> list[tuple[str, str]]:
     return sorted((d.parent.name, d.name) for d in out.glob("data/*/*"))
-
-
-def scene_context(out: Path, work: Path) -> card.Scenes | None:
-    """Stats of the fused scenes, or ``None`` when ``out`` holds the plain corpus."""
-    if not (out / "scenes").is_dir():
-        return None
-    scenes = pl.scan_parquet(out / "scenes" / "*.parquet")
-    return card.Scenes(
-        totals=stats.scene_totals(scenes),
-        labels=stats.scene_labels(scenes, TOP_LABELS),
-        platforms=stats.scene_platforms(pl.scan_parquet(out / "scene_photos" / "*.parquet")),
-        locality=stats.scene_locality(scenes),
-        raw=json.loads((work / "scenes.json").read_text()),
-    )
-
-
-def scene_points(out: Path) -> pl.DataFrame | None:
-    """Photos per location of the fused scenes, or ``None`` for the plain corpus."""
-    if not (out / "scene_photos").is_dir():
-        return None
-    return stats.points(pl.scan_parquet(out / "scene_photos" / "*.parquet"))
 
 
 def cell_counts(points: pl.DataFrame) -> tuple[np.ndarray, np.ndarray]:
@@ -57,21 +34,16 @@ def cell_counts(points: pl.DataFrame) -> tuple[np.ndarray, np.ndarray]:
 
 
 def draw_maps(data: pl.LazyFrame, out: Path) -> None:
-    """The full dataset map, then the sentence subsets and the scenes over it in grey."""
+    """The full dataset map, then the sentence subsets over it in grey."""
     maps = out / "assets"
-    photos = scene_points(out)
-    sentences = stats.points(data)
-    full, values = cell_counts(sentences if photos is None else pl.concat([sentences, photos]))
-    unit = "Sentences" if photos is None else "Sentences and scene photos"
-    figures.world_map(full, values, maps / "map.png", unit)
+    full, values = cell_counts(stats.points(data))
+    figures.world_map(full, values, maps / "map.png", "Sentences")
     for name, rows in SENTENCE_MAPS.items():
         figures.world_map(*cell_counts(stats.points(data.filter(rows))), maps / name, "Sentences", full)
-    if photos is not None:
-        figures.world_map(*cell_counts(photos), maps / "map_scenes.png", "Photos", full)
 
 
 def theme_context(work: Path, assets: Path) -> tuple[card.Themes, ...]:
-    """Maps of each embeddings PCA that ``georeset themes`` has computed."""
+    """Maps of each embeddings PCA computed in ``work/themes``."""
     return tuple(
         themes.render(work, assets, corpus)
         for corpus in themes.CORPORA.values()
@@ -105,16 +77,13 @@ def _rows(lazy: pl.LazyFrame) -> int:
     return lazy.select(pl.len()).collect().item()
 
 
-def extras_context(out: Path, work: Path) -> card.Extras | None:
-    """Counts of the folders copied from the fused dataset (pinned in ``work/fused.json``), if they were."""
-    pins = work / "fused.json"
-    if not pins.is_file():
+def extras_context(out: Path) -> card.Extras | None:
+    """Counts of the polygons' EUNIS labels (``polygons/eunis``), if the release has them."""
+    folder = out / card.EUNIS_DIR
+    if not folder.is_dir():
         return None
-    shares = pl.scan_parquet(out / "polygons" / "eunis" / "*.parquet")
-    return card.Extras(
-        labelled=_rows(shares.filter(pl.col("max_eunis_share_code").is_not_null())),
-        fused=json.loads(pins.read_text()),
-    )
+    shares = pl.scan_parquet(folder / "*.parquet")
+    return card.Extras(labelled=_rows(shares.filter(pl.col("max_eunis_share_code").is_not_null())))
 
 
 def english_context(out: Path) -> card.English | None:
@@ -145,14 +114,12 @@ def build_card(layout: Layout, repo_id: str, code_url: str) -> Path:
         areas=stats.polygon_areas(polygons),
         sources=json.loads((layout.work / "revisions.json").read_text()),
         code_url=code_url,
-        scenes=scene_context(layout.out, layout.work),
         themes=theme_context(layout.work, layout.out / "assets"),
         translation=translation_context(layout.out, layout.work),
-        extras=extras_context(layout.out, layout.work),
+        extras=extras_context(layout.out),
         english=english_context(layout.out),
     )
-    hero = HERO if context.scenes is None else FUSED_HERO
-    shutil.copyfile(str(hero), layout.out / "assets" / "hero.png")
+    shutil.copyfile(str(HERO), layout.out / "assets" / "hero.png")
     readme = layout.out / "README.md"
     readme.write_text(card.render(context))
     return readme

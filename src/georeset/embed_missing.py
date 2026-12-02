@@ -24,7 +24,14 @@ import numpy as np
 import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import CommitOperationAdd, HfApi, HfFileSystem, snapshot_download
+from huggingface_hub import (
+    CommitOperationAdd,
+    CommitOperationCopy,
+    CommitOperationDelete,
+    HfApi,
+    HfFileSystem,
+    snapshot_download,
+)
 
 from georeset import embed_queue, embedding, hub
 from georeset.embed_queue import KEY_COLUMN, Queue
@@ -126,8 +133,10 @@ def targets(texts: pl.DataFrame, have: dict[str, pl.Series]) -> dict[str, pl.Dat
     original = texts.select(key=pl.col("text_sha256"), text=pl.col("text"))
     result = {}
     for track, frame in {"orig": original, "en": english}.items():
-        result[track] = frame.unique("key").filter(~pl.col("key").is_in(have[track])).sort("key")
-    mismatch = sum(sha256_text(t) != k for k, t in zip(result["orig"]["key"], result["orig"]["text"], strict=True))
+        result[track] = frame.unique("key").filter(~pl.col("key").is_in(have[track].implode())).sort("key")
+    mismatch = sum(
+        sha256_text(t) != k for k, t in zip(result["orig"]["key"], result["orig"]["text"], strict=True)
+    )
     if mismatch:
         raise ValueError(f"{mismatch} texts do not hash to their text_sha256")
     return result
@@ -140,7 +149,9 @@ def write_items(track: str, rows: pl.DataFrame, queue: Queue, size: int = ROWS_P
     for i, start in enumerate(range(0, rows.height, size)):
         part = f"{track}-{i:05d}"
         frame = rows.slice(start, size).with_columns(folder=pl.lit(folder), part=pl.lit(part))
-        frame.select("folder", "part", "key", "text").write_parquet(queue.items / embed_queue.item_name(folder, part))
+        frame.select("folder", "part", "key", "text").write_parquet(
+            queue.items / embed_queue.item_name(folder, part)
+        )
 
 
 def cosines(stored_vectors: np.ndarray, fresh: np.ndarray) -> np.ndarray:
@@ -157,6 +168,43 @@ def pr_remote(queue: Queue) -> HubRemote:
     return HubRemote(f"refs/pr/{read_plan(queue)['pr']}")
 
 
+def _gather(remote, rel: pl.DataFrame, have: dict[str, pl.Series], canary_keys: list[str]):
+    """One data file at a time, only the missing texts kept: per track, their frames; and the canary texts."""
+    parts: dict[str, list[pl.DataFrame]] = {"orig": [], "en": []}
+    found: dict[str, str] = {}
+    for path in remote.files("data"):
+        rows = pl.DataFrame(remote.read(path, TEXTS)).join(rel, on="id", how="inner")
+        for track, frame in targets(rows, have).items():
+            parts[track].append(frame)
+        hit = rows.filter(pl.col("text_sha256").is_in(canary_keys))
+        hit = hit.unique("text_sha256", keep="first", maintain_order=True)
+        for key, text in zip(hit["text_sha256"].to_list(), hit["text"].to_list(), strict=True):
+            found.setdefault(key, text)
+    return parts, found
+
+
+_EMPTY = {"key": pl.String, "text": pl.String}
+
+
+def _todo(parts: dict[str, list[pl.DataFrame]]) -> dict[str, pl.DataFrame]:
+    """Per track, its texts once per key, sorted by key."""
+    return {
+        track: pl.concat(frames).unique("key", keep="first").sort("key")
+        if frames
+        else pl.DataFrame(schema=_EMPTY)
+        for track, frames in parts.items()
+    }
+
+
+def _write_targets(todo: dict[str, pl.DataFrame], queue: Queue) -> None:
+    """The work items of each track, and every target key in ``targets.parquet``."""
+    keys = []
+    for track, rows in todo.items():
+        write_items(track, rows, queue)
+        keys.append(rows.select(track=pl.lit(track), key=pl.col("key")))
+    pl.concat(keys).write_parquet(queue.root / "targets.parquet")
+
+
 def plan(queue: Queue, remote, title: str = PR_TITLE) -> dict:
     """Write the work items, the targets, the canary and ``plan.json`` (the mark that planning is done)."""
     queue.ensure()
@@ -168,28 +216,16 @@ def plan(queue: Queue, remote, title: str = PR_TITLE) -> dict:
     )
     have = {track: stored(remote, folder) for track, folder in FOLDERS.items()}
     first = remote.read(remote.files("embeddings")[0], ["text_sha256", "vector"], rows=CANARY_ROWS)
-    canary_keys = first["text_sha256"].to_pylist()
-    parts: dict[str, list[pl.DataFrame]] = {"orig": [], "en": []}
-    found: dict[str, str] = {}
-    for path in remote.files("data"):  # one file at a time: only the missing texts are kept
-        rows = pl.DataFrame(remote.read(path, TEXTS)).join(rel, on="id", how="inner")
-        for track, frame in targets(rows, have).items():
-            parts[track].append(frame)
-        hit = rows.filter(pl.col("text_sha256").is_in(canary_keys)).unique("text_sha256", keep="first", maintain_order=True)
-        for key, text in zip(hit["text_sha256"].to_list(), hit["text"].to_list(), strict=True):
-            found.setdefault(key, text)
+    parts, found = _gather(remote, rel, have, first["text_sha256"].to_pylist())
     canary = canary_rows(
-        remote, pl.DataFrame({"text_sha256": list(found), "text": list(found.values())}, schema={"text_sha256": pl.String, "text": pl.String})
+        remote,
+        pl.DataFrame(
+            {"text_sha256": list(found), "text": list(found.values())},
+            schema={"text_sha256": pl.String, "text": pl.String},
+        ),
     )
-    todo = {
-        track: pl.concat(frames).unique("key", keep="first").sort("key") if frames else pl.DataFrame(schema={"key": pl.String, "text": pl.String})
-        for track, frames in parts.items()
-    }
-    keys = []
-    for track, rows in todo.items():
-        write_items(track, rows, queue)
-        keys.append(rows.select(track=pl.lit(track), key=pl.col("key")))
-    pl.concat(keys).write_parquet(queue.root / "targets.parquet")
+    todo = _todo(parts)
+    _write_targets(todo, queue)
     pq.write_table(canary, queue.root / "canary.parquet")
     summary = {"base": remote.ref, "pr": remote.open_pull_request(title)}
     summary.update({track: rows.height for track, rows in todo.items()})
@@ -201,15 +237,17 @@ def canary_rows(remote, texts: pl.DataFrame) -> pa.Table:
     """Relevant texts with the vectors stored for them, from the first file of ``embeddings``."""
     first = remote.read(remote.files("embeddings")[0], ["text_sha256", "vector"], rows=CANARY_ROWS)
     keys = first["text_sha256"].to_pylist()
-    found = texts.filter(pl.col("text_sha256").is_in(keys)).unique("text_sha256", keep="first", maintain_order=True)
+    found = texts.filter(pl.col("text_sha256").is_in(keys)).unique(
+        "text_sha256", keep="first", maintain_order=True
+    )
     position = {key: i for i, key in enumerate(keys)}
     index = [position[key] for key in found["text_sha256"].to_list()]
     if len(index) < CANARY_ROWS // 2:
         raise ValueError(f"only {len(index)} canary texts found")
     vectors = first.select(["vector"]).take(pa.array(index, pa.int64()))
-    return vectors.append_column("text_sha256", pa.array(found["text_sha256"].to_list(), pa.string())).append_column(
-        "text", pa.array(found["text"].to_list(), pa.string())
-    )
+    return vectors.append_column(
+        "text_sha256", pa.array(found["text_sha256"].to_list(), pa.string())
+    ).append_column("text", pa.array(found["text"].to_list(), pa.string()))
 
 
 def model(dest: Path) -> str:
@@ -256,29 +294,97 @@ def commit(queue: Queue, api: HfApi, pr: int, limit: int = COMMIT_FILES) -> int:
     return len(files)
 
 
+def _is_vector(kind: pa.DataType) -> bool:
+    return (
+        isinstance(kind, pa.FixedSizeListType) and kind.value_type == pa.float16() and kind.list_size == DIM
+    )
+
+
+def _count_problems(folder: str, expected: pl.Series, found: pl.Series) -> list[str]:
+    """The new keys of ``folder`` against the expected ones: count, repeats, absent texts."""
+    problems = []
+    if found.len() != expected.len():
+        problems.append(f"{folder}: {found.len()} new vectors for {expected.len()} texts")
+    if found.n_unique() != found.len():
+        problems.append(f"{folder}: {found.len() - found.n_unique()} repeated keys")
+    absent = expected.filter(~expected.is_in(found.implode())).len()
+    if absent:
+        problems.append(f"{folder}: {absent} texts without a vector")
+    return problems
+
+
+def _new_files(remote, track: str) -> list[str]:
+    """The track's files the work added to its folder."""
+    return [p for p in remote.files(FOLDERS[track]) if p.rsplit("/", 1)[-1].startswith(f"train-{track}-")]
+
+
+def _type_problems(remote, paths: list[str]) -> list[str]:
+    kinds = {path: remote.schema(path).field("vector").type for path in paths}
+    return [f"{path}: vector is {kind}" for path, kind in kinds.items() if not _is_vector(kind)]
+
+
+def _folder_problems(remote, track: str, expected: pl.Series) -> list[str]:
+    """What is wrong with one track's new files: their vector type, then their keys against ``expected``."""
+    folder = FOLDERS[track]
+    column = KEY_COLUMN[folder]
+    new = _new_files(remote, track)
+    frames = [pl.DataFrame(schema={column: pl.String})] + [
+        pl.DataFrame(remote.read(p, [column])) for p in new
+    ]
+    return _type_problems(remote, new) + _count_problems(folder, expected, pl.concat(frames)[column])
+
+
 def check(queue: Queue, remote) -> list[str]:
     """What is wrong with the pull request's new vectors against the targets; empty when it fits."""
-    expected_all = pl.read_parquet(queue.root / "targets.parquet")
-    problems = []
-    for track, folder in FOLDERS.items():
-        column = KEY_COLUMN[folder]
-        expected = expected_all.filter(pl.col("track") == track)["key"]
-        new = [p for p in remote.files(folder) if p.rsplit("/", 1)[-1].startswith(f"train-{track}-")]
-        for path in new:
-            kind = remote.schema(path).field("vector").type
-            if not (isinstance(kind, pa.FixedSizeListType) and kind.value_type == pa.float16() and kind.list_size == DIM):
-                problems.append(f"{path}: vector is {kind}")
-        found = pl.concat(
-            [pl.DataFrame(schema={column: pl.String})] + [pl.DataFrame(remote.read(p, [column])) for p in new]
-        )[column]
-        if found.len() != expected.len():
-            problems.append(f"{folder}: {found.len()} new vectors for {expected.len()} texts")
-        if found.n_unique() != found.len():
-            problems.append(f"{folder}: {found.len() - found.n_unique()} repeated keys")
-        absent = expected.filter(~expected.is_in(found)).len()
-        if absent:
-            problems.append(f"{folder}: {absent} texts without a vector")
-    return problems
+    expected = pl.read_parquet(queue.root / "targets.parquet")
+    return [
+        problem
+        for track in FOLDERS
+        for problem in _folder_problems(remote, track, expected.filter(pl.col("track") == track)["key"])
+    ]
+
+
+def _added(path: str) -> bool:
+    """A file the work added (``train-<track>-<part>``), not one of the release's."""
+    return any(path.rsplit("/", 1)[-1].startswith(f"train-{track}-") for track in FOLDERS)
+
+
+def tidy_names(paths: list[str]) -> dict[str, str]:
+    """The renames that number every vectors file ``train-NNNNN.parquet``, one sequence per folder.
+
+    The release's files keep their order and come first; the added ones follow in theirs. Files already named
+    so keep their name, so a tidy that stopped half way resumes where it stopped.
+    """
+    named = {path: target for folder in FOLDERS.values() for path, target in _numbered(folder, paths).items()}
+    return {path: target for path, target in named.items() if path != target}
+
+
+def _numbered(folder: str, paths: list[str]) -> dict[str, str]:
+    """Each vectors file of ``folder`` and its numbered name: the release's files, then the added ones."""
+    files = sorted(p for p in paths if p.startswith(f"{folder}/") and p.endswith(".parquet"))
+    ordered = sorted(files, key=_added)  # stable: each group keeps its order
+    return {path: f"{folder}/train-{i:05d}.parquet" for i, path in enumerate(ordered)}
+
+
+def tidy(api: HfApi, pr: int, paths: list[str], limit: int = COMMIT_FILES) -> int:
+    """Rename the pull request's vectors files to ``tidy_names`` on the Hub (copy, then delete): no upload."""
+    renames = list(tidy_names(paths).items())
+    for start in range(0, len(renames), limit):
+        batch = renames[start : start + limit]
+        copies = [CommitOperationCopy(src_path_in_repo=src, path_in_repo=dst) for src, dst in batch]
+        operations = [*copies, *(CommitOperationDelete(path_in_repo=src) for src, _ in batch)]
+        retry(
+            lambda operations=operations: api.create_commit(
+                REPO,
+                operations=operations,
+                repo_type="dataset",
+                revision=f"refs/pr/{pr}",
+                commit_message=f"Embeddings: {len(operations) // 2} files renamed",
+            ),
+            tries=6,
+            wait_s=60,
+        )
+    return len(renames)
 
 
 def finalize(queue: Queue) -> None:

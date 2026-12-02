@@ -6,11 +6,11 @@ $front_matter
 
 # $title
 
-**$sentences sentences in $languages languages, tied to $polygons OpenStreetMap polygons in $regions regions, each labelled for land-use / land-cover relevance by an LLM.**$translation_headline$scenes_headline
+**$sentences sentences in $languages languages, tied to $polygons OpenStreetMap polygons in $regions regions, each labelled for land-use / land-cover relevance by an LLM.**$translation_headline
 
-Sentences come from the websites, `description` tags and Wikipedia / Wikivoyage articles linked to OpenStreetMap polygons. Every row is one sentence with a boolean `landuse` label, the language, and the location of the polygon it describes. Polygon shapes are in a separate `polygons` table.$scenes_intro$scenes_explore
+Sentences come from the websites, `description` tags and Wikipedia / Wikivoyage articles linked to OpenStreetMap polygons. Every row is one sentence with a boolean `landuse` label, the language, and the location of the polygon it describes. Polygon shapes are in a separate `polygons` table.
 
-**The full dataset**, all sentences$scenes_overview:
+**The full dataset**, all sentences:
 
 ![The full dataset per H3 cell](assets/map.png)
 
@@ -35,7 +35,7 @@ FROM 'hf://datasets/$repo_id/data/wikipedia/*/*.parquet' s
 JOIN 'hf://datasets/$repo_id/$polygons_dir/*.parquet' p ON p.polygon_id = s.polygon_ids[1]
 WHERE s.region = 'afghanistan' AND s.landuse;
 ```
-$scenes_quickstart$translation_quickstart
+$translation_quickstart
 ## Sentences
 
 **Sentences per source**: `website`, `osm_description`, then `wikipedia` and `wikivoyage` together:
@@ -48,7 +48,7 @@ $scenes_quickstart$translation_quickstart
 
 **Sentences the LLM labelled relevant** (`landuse` is true):
 
-![Sentences labelled relevant per H3 cell](assets/map_landuse.png)$themes_section_landuse$themes_section_english$themes_section_english_pool
+![Sentences labelled relevant per H3 cell](assets/map_landuse.png)
 
 $by_source
 
@@ -103,16 +103,16 @@ The `unlabelled` config holds sentences without a usable label, kept to be label
 * `unsplit`: text the upstream splitter could not segment (unsupported language); `text` is a whole page, description or paragraph.
 
 $unlabelled
-$pca_section$scenes_section$translation_section$extras_section
+$pca_section$translation_section$extras_section
 ## Files
 
 ```
 data/<source>/<language>/train-*.parquet   labelled sentences, sorted by region
 unlabelled/train-*.parquet                 sentences without a label (see above)
-$polygons_files polygon shapes (GeoParquet)$scenes_files$themes_files$extras_files$english_files
+$polygons_files polygon shapes (GeoParquet)$themes_files$extras_files$english_files
 ```
 
-Configs: `all` (default), one per source, one per language, `unlabelled`, `polygons`$scenes_configs$themes_configs$extras_configs$english_configs.$translation_files
+Configs: `all` (default), one per source, one per language, `unlabelled`, `polygons`$themes_configs$extras_configs$english_configs.$translation_files
 
 ## Methodology
 
@@ -132,4 +132,4 @@ $method_steps
 * OpenStreetMap data (`osm_description` text, polygons, names, tags): [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © OpenStreetMap contributors.
 * Wikipedia and Wikivoyage text: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); `url` points to the exact revision for attribution.
 * Website text (`license = other`): © the respective site owners, included for research. To have content removed, open a discussion on this repository.
-$scenes_license$translation_license
+$translation_license

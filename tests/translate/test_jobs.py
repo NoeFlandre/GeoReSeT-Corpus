@@ -254,7 +254,7 @@ def test_assemble_all_needs_every_shard_translated(bucket, tmp_path, monkeypatch
     bucket.data["work/a/0.parquet"] = b""
     _pinned_release(monkeypatch)
     monkeypatch.setattr(jobs, "Bucket", lambda: bucket)
-    monkeypatch.setattr(jobs.fuse, "fetch_corpus", lambda *args: pytest.fail("fetched"))
+    monkeypatch.setattr(jobs.release, "fetch_corpus", lambda *args: pytest.fail("fetched"))
     with pytest.raises(RuntimeError, match=r"^work shards are left: translation is not finished$"):
         jobs.assemble_all(tmp_path / "out", tmp_path / "work", tmp_path / "scratch")
 
@@ -265,7 +265,7 @@ def test_assemble_all_assembles_each_unit_then_writes_the_summary(bucket, tmp_pa
     calls, printed = [], []
     _pinned_release(monkeypatch)
     monkeypatch.setattr(jobs, "Bucket", lambda: bucket)
-    monkeypatch.setattr(jobs.fuse, "fetch_corpus", lambda *args: calls.append(("fetch", *args)))
+    monkeypatch.setattr(jobs.release, "fetch_corpus", lambda *args: calls.append(("fetch", *args)))
     monkeypatch.setattr(
         jobs.hub,
         "list_files",

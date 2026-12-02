@@ -1,30 +1,24 @@
 """``georeset`` command line: each step is resumable, ``run`` chains them all."""
 
 import json
-from enum import StrEnum
 from pathlib import Path
 from typing import Annotated
 
-import polars as pl
 import typer
 from huggingface_hub import HfApi
 
 from georeset import embed_missing, embedding, explorer, hub, pca
-from georeset.build import extras, pipeline, stage
-from georeset.build import fuse as fusion
+from georeset.build import pipeline, stage
 from georeset.embed_queue import Queue
 from georeset.label import attach
 from georeset.label import jobs as labelling
-from georeset.label import round as labelling_round
-from georeset.publish import report, space, themes
+from georeset.publish import report
 from georeset.sources import description, website, wiki
 from georeset.translate import jobs as translation
 from georeset.translate.store import Bucket
 
 SOURCES = (website.SOURCE, description.SOURCE, wiki.SOURCE)
 REPO_ID = "NoeFlandre/GeoReSeT-Corpus"
-FUSED_REPO_ID = "NoeFlandre/GeoReSeT-Corpus-Fused"
-CORPUS_RELEASE = "v1.0"  # tag of REPO_ID fused with the scenes
 CODE_URL = "https://github.com/NoeFlandre/GeoReSeT-Corpus"
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
@@ -81,92 +75,6 @@ def card_cmd(work: Work = Path("work"), out: Out = Path("out"), repo: str = REPO
     _echo_card(work, out, repo)
 
 
-Sentences = Annotated[Path, typer.Option(help="Directory of the sentence shards to embed.")]
-
-
-class CorpusName(StrEnum):
-    """Keys of ``themes.CORPORA``."""
-
-    landuse = "landuse"
-    english = "english"
-    english_pool = "english_pool"
-    scenes = "scenes"
-
-
-Corpus = Annotated[
-    CorpusName,
-    typer.Option(
-        help="landuse: the relevant sentences; english: those in English; scenes: the scene descriptions."
-    ),
-]
-
-
-@app.command("themes-sentences")
-def themes_sentences(
-    corpus: Corpus = CorpusName.landuse,
-    sentences: Sentences = Path("sentences"),
-    data: Annotated[
-        str, typer.Option(help="Parquet glob of the texts (default: the corpus on the Hub).")
-    ] = "",
-) -> None:
-    """Write a corpus' distinct texts in shards, for scripts/embed.py."""
-    chosen = themes.CORPORA[corpus]
-    source = data or f"hf://datasets/{FUSED_REPO_ID}/{chosen.source}"
-    typer.echo(themes.write_sentences(pl.scan_parquet(source), sentences, chosen))
-
-
-@app.command("themes")
-def themes_cmd(
-    work: Work = Path("work-fused"),
-    sentences: Sentences = Path("sentences"),
-    cache: Annotated[
-        Path, typer.Option(help="Where the embeddings are downloaded (~45 GB, node-local).")
-    ] = Path("/tmp/georeset"),
-    repo: str = FUSED_REPO_ID,
-    corpus: Corpus = CorpusName.landuse,
-) -> None:
-    """PCA of a corpus' embeddings per hexagon, from its folder on the Hub, into ``work/themes/<corpus>``."""
-    chosen = themes.CORPORA[corpus]
-    revision = hub.revision(repo)
-    hub.snapshot(repo, revision, cache, [f"{chosen.folder}/*"])
-    photos = None
-    if chosen.photos:
-        located = pl.scan_parquet(f"hf://datasets/{repo}@{revision}/{chosen.photos}")
-        photos = located.select("scene_id", "lat", "lon").collect(engine="streaming")
-    shards = sorted(sentences.glob("train-*.parquet"))
-    vectors = [cache / chosen.folder / s.name for s in shards]
-    typer.echo(themes.compute(shards, vectors, work, chosen, photos))
-
-
-@app.command("space")
-def space_cmd(
-    work: Work = Path("work-fused"),
-    cache: Annotated[Path, typer.Option(help="Where the dataset is downloaded (node-local).")] = Path(
-        "/tmp/georeset"
-    ),
-    out: Annotated[Path, typer.Option(help="The Space's files.")] = Path("space"),
-    repo: str = FUSED_REPO_ID,
-    target: Annotated[str, typer.Option(help="The Space to upload to; empty: build only.")] = FUSED_REPO_ID,
-) -> None:
-    """Build the explorer Space from the dataset (current revision) and ``georeset themes``; upload it."""
-    revision = hub.revision(repo)
-    hub.snapshot(
-        repo, revision, cache, ["data/*", "scene_photos/*", "scenes/*", f"labels/{attach.CURRENT}/*"]
-    )
-    space.build(
-        attach.landuse(pl.scan_parquet(cache / "data" / "*" / "*" / "*.parquet"), cache),
-        pl.scan_parquet(cache / "scene_photos" / "*.parquet"),
-        pl.scan_parquet(cache / "scenes" / "*.parquet"),
-        work,
-        out / "data",
-        repo,
-        revision,
-        hub.folder_commits(repo, revision, space.FOLDERS),
-    )
-    space.copy_app(out)
-    typer.echo(hub.publish_space(out, target) if target else out)
-
-
 @app.command()
 def publish(
     out: Out = Path("out"),
@@ -175,23 +83,6 @@ def publish(
 ) -> None:
     """Upload the dataset to the Hugging Face Hub."""
     typer.echo(hub.publish(out, repo, private))
-
-
-@app.command()
-def fuse(
-    work: Work = Path("work-fused"),
-    out: Out = Path("out-fused"),
-    corpus: Annotated[str, typer.Option(help="Corpus release (tag or commit) to fuse.")] = CORPUS_RELEASE,
-    repo: str = FUSED_REPO_ID,
-    publish_: Annotated[bool, typer.Option("--publish", help="Upload when done.")] = False,
-    private: Annotated[bool, typer.Option(help="Create the repo private.")] = False,
-) -> None:
-    """Copy a corpus release, add the geo-rag scenes, write the card, then optionally publish."""
-    fusion.fetch_corpus(REPO_ID, corpus, out, work)
-    fusion.build_scenes(fusion.fetch_scenes(work), out)
-    _echo_card(work, out, repo)
-    if publish_:
-        publish(out, repo, private)
 
 
 @app.command()
@@ -264,24 +155,6 @@ def translate_upload_model(folder: Path) -> None:
 def translate_finalize(pr: Annotated[int, typer.Option(help="Number of the reviewed pull request.")]) -> None:
     """Merge the translations' pull request, tag v1.1, delete the bucket."""
     translation.finalize(pr, Bucket())
-
-
-@app.command("extras-propose")
-def extras_propose(
-    work: Work = Path("/tmp/georeset-work"),
-    out: Out = Path("/tmp/georeset-out"),
-) -> None:
-    """Copy the fused dataset's embeddings and EUNIS label shares into the release, check them, write the
-    card, open a pull request (CPU job)."""
-    extras.assemble(out, work)
-    _echo_card(work, out)
-    typer.echo(extras.propose(out))
-
-
-@app.command("extras-finalize")
-def extras_finalize(pr: Annotated[int, typer.Option(help="Number of the reviewed pull request.")]) -> None:
-    """Merge the embeddings and EUNIS labels' pull request, tag v1.2."""
-    extras.finalize(pr)
 
 
 @app.command("embed-plan")
@@ -386,6 +259,15 @@ def embed_missing_check(queue: QueueDir = Queued) -> None:
         raise typer.Exit(code=1)
 
 
+@app.command("embed-missing-tidy")
+def embed_missing_tidy(queue: QueueDir = Queued) -> None:
+    """Number the pull request's vectors files train-NNNNN.parquet per folder, after the check (CPU job)."""
+    q = Queue(queue)
+    remote = embed_missing.pr_remote(q)
+    paths = [path for folder in embed_missing.FOLDERS.values() for path in remote.files(folder)]
+    typer.echo(f"{embed_missing.tidy(HfApi(), embed_missing.read_plan(q)['pr'], paths)} files renamed")
+
+
 @app.command("embed-missing-finalize")
 def embed_missing_finalize(queue: QueueDir = Queued) -> None:
     """Merge the checked pull request, tag v2.4, remove the queue."""
@@ -447,29 +329,6 @@ def label_report(bucket: LabelBucket, scratch: Scratch = Path("/tmp/georeset-lab
 def label_remove(bucket: LabelBucket) -> None:
     """Delete the labelling check's bucket."""
     labelling.remove(Bucket(bucket))
-
-
-@app.command("label-round-build")
-def label_round_build(
-    work: Scratch = Path("/tmp/georeset-round"),
-    out: Out = Path("/tmp/georeset-round-out"),
-) -> None:
-    """Join round 1 to the filter's generations and migrate data/ into one release-shaped folder (CPU job)."""
-    labelling_round.build(work, out)
-
-
-@app.command("label-round-propose")
-def label_round_propose(out: Out = Path("/tmp/georeset-round-out")) -> None:
-    """Open the pull request with the round's data/ and labels/ on the corpus (CPU job)."""
-    typer.echo(labelling_round.propose(out))
-
-
-@app.command("label-round-finalize")
-def label_round_finalize(
-    pr: Annotated[int, typer.Option(help="Number of the reviewed pull request.")],
-) -> None:
-    """Merge the reviewed pull request and tag the release v2.0."""
-    labelling_round.finalize(pr)
 
 
 @app.command("explorer-build")

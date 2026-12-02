@@ -96,7 +96,9 @@ class FakeApi:
         if self.fail:
             self.fail -= 1
             raise RuntimeError("429 too many commits")
-        self.commits.append((revision, [(op.path_in_repo, pq.read_table(op.path_or_fileobj).num_rows) for op in operations]))
+        self.commits.append(
+            (revision, [(op.path_in_repo, pq.read_table(op.path_or_fileobj).num_rows) for op in operations])
+        )
 
 
 @pytest.fixture
@@ -233,7 +235,9 @@ def test_canary_rows_raises_when_too_few_stored_texts_are_found(dataset, monkeyp
 def test_model_downloads_the_embedding_model_to_the_destination(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(
-        embed_missing, "snapshot_download", lambda repo, local_dir: calls.append((repo, local_dir)) or local_dir
+        embed_missing,
+        "snapshot_download",
+        lambda repo, local_dir: calls.append((repo, local_dir)) or local_dir,
     )
     assert embed_missing.model(tmp_path / "m") == str(tmp_path / "m")
     assert calls == [(themes.MODEL, tmp_path / "m")]
@@ -253,11 +257,13 @@ def test_canary_passes_when_the_method_reproduces_the_stored_vectors(dataset, tm
 def test_work_embeds_the_queue_with_the_model_at_its_path(tmp_path, monkeypatch):
     queue = Queue(tmp_path / "queue")
     queue.ensure()
-    pl.DataFrame({"folder": ["embeddings"], "part": ["orig-00000"], "key": ["k1"], "text": ["ab"]}).write_parquet(
-        queue.items / "embeddings__orig-00000.parquet"
-    )
+    pl.DataFrame(
+        {"folder": ["embeddings"], "part": ["orig-00000"], "key": ["k1"], "text": ["ab"]}
+    ).write_parquet(queue.items / "embeddings__orig-00000.parquet")
     seen = []
-    monkeypatch.setattr(embedding, "encoder", lambda dtype, model_path: seen.append((dtype, model_path)) or fake_encode)
+    monkeypatch.setattr(
+        embedding, "encoder", lambda dtype, model_path: seen.append((dtype, model_path)) or fake_encode
+    )
     assert embed_missing.work(queue, "7", "/m", minutes=1) == 1
     assert seen == [("bfloat16", "/m")]
 
@@ -266,8 +272,10 @@ def test_commit_sends_the_outbox_in_one_commit_then_removes_it(tmp_path, api):
     queue = Queue(tmp_path / "queue")
     queue.ensure()
     (queue.outbox / "embeddings").mkdir(parents=True)
-    pq.write_table(embed_queue.vectors_table("text_sha256", ["k1", "k2"], fake_encode(["a", "bb"])),
-                   queue.outbox / "embeddings" / "train-orig-00000.parquet")
+    pq.write_table(
+        embed_queue.vectors_table("text_sha256", ["k1", "k2"], fake_encode(["a", "bb"])),
+        queue.outbox / "embeddings" / "train-orig-00000.parquet",
+    )
     assert embed_missing.commit(queue, api, 7) == 1
     assert api.commits == [("refs/pr/7", [("embeddings/train-orig-00000.parquet", 2)])]
     assert queue.committable(10) == []
@@ -277,8 +285,10 @@ def test_commit_asks_again_when_the_hub_refuses(tmp_path, api):
     queue = Queue(tmp_path / "queue")
     queue.ensure()
     (queue.outbox / "embeddings").mkdir(parents=True)
-    pq.write_table(embed_queue.vectors_table("text_sha256", ["k1"], fake_encode(["a"])),
-                   queue.outbox / "embeddings" / "train-orig-00000.parquet")
+    pq.write_table(
+        embed_queue.vectors_table("text_sha256", ["k1"], fake_encode(["a"])),
+        queue.outbox / "embeddings" / "train-orig-00000.parquet",
+    )
     api.fail = 1
     assert embed_missing.commit(queue, api, 7) == 1
     assert len(api.commits) == 1
@@ -359,7 +369,9 @@ def test_embed_missing_commands_call_their_functions(monkeypatch):
         embed_missing, "plan", lambda q, r: calls.append(("plan", q.root, r.ref)) or {"pr": 3}
     )
     monkeypatch.setattr(embed_missing, "canary", lambda q, m: f"canary {m}")
-    monkeypatch.setattr(embed_missing, "work", lambda q, job, m, minutes: calls.append(("work", job, minutes)) or 4)
+    monkeypatch.setattr(
+        embed_missing, "work", lambda q, job, m, minutes: calls.append(("work", job, minutes)) or 4
+    )
     monkeypatch.setattr(embed_missing, "read_plan", lambda q: {"pr": 3})
     monkeypatch.setattr(embed_missing, "commit", lambda q, api, pr: calls.append(("commit", pr)) or 5)
     monkeypatch.setattr(embed_missing, "pr_remote", lambda q: SimpleNamespace(ref="refs/pr/3"))
@@ -369,7 +381,10 @@ def test_embed_missing_commands_call_their_functions(monkeypatch):
     runner = CliRunner()
     assert runner.invoke(cli.app, ["embed-missing-model", "--dest", "d"]).output == "model d\n"
     assert runner.invoke(cli.app, ["embed-missing-plan", "--queue", "q"]).output == "{'pr': 3}\n"
-    assert runner.invoke(cli.app, ["embed-missing-canary", "--queue", "q", "--model", "m"]).output == "canary m\n"
+    assert (
+        runner.invoke(cli.app, ["embed-missing-canary", "--queue", "q", "--model", "m"]).output
+        == "canary m\n"
+    )
     work = runner.invoke(cli.app, ["embed-missing-work", "--queue", "q", "--job", "7", "--minutes", "2"])
     assert work.output == "4 items embedded\n"
     assert runner.invoke(cli.app, ["embed-missing-commit", "--queue", "q"]).output == "5 files committed\n"
@@ -398,3 +413,101 @@ def test_hub_listing_is_fetched_once_per_remote(api):
     assert remote.files("embeddings") == ["embeddings/a.parquet"]
     api.files = []
     assert remote.files("embeddings") == ["embeddings/a.parquet"]
+
+
+def test_tidy_names_number_the_release_files_then_the_added_ones():
+    paths = [
+        "embeddings/train-00001-of-00002.parquet",
+        "embeddings/train-orig-00001.parquet",
+        "embeddings/train-00000-of-00002.parquet",
+        "embeddings/train-orig-00000.parquet",
+        "embeddings_en/train-00000-of-00001.parquet",
+        "embeddings_en/train-en-00000.parquet",
+        "embeddings/README.txt",
+        "data/x.parquet",
+    ]
+    assert embed_missing.tidy_names(paths) == {
+        "embeddings/train-00000-of-00002.parquet": "embeddings/train-00000.parquet",
+        "embeddings/train-00001-of-00002.parquet": "embeddings/train-00001.parquet",
+        "embeddings/train-orig-00000.parquet": "embeddings/train-00002.parquet",
+        "embeddings/train-orig-00001.parquet": "embeddings/train-00003.parquet",
+        "embeddings_en/train-00000-of-00001.parquet": "embeddings_en/train-00000.parquet",
+        "embeddings_en/train-en-00000.parquet": "embeddings_en/train-00001.parquet",
+    }
+
+
+def test_tidy_names_resume_a_tidy_that_stopped_half_way():
+    paths = [
+        "embeddings/train-00000.parquet",
+        "embeddings/train-00001-of-00002.parquet",
+        "embeddings/train-orig-00000.parquet",
+    ]
+    assert embed_missing.tidy_names(paths) == {
+        "embeddings/train-00001-of-00002.parquet": "embeddings/train-00001.parquet",
+        "embeddings/train-orig-00000.parquet": "embeddings/train-00002.parquet",
+    }
+    assert embed_missing.tidy_names([f"embeddings/train-0000{i}.parquet" for i in range(3)]) == {}
+
+
+class RenameApi:
+    def __init__(self, fail=0):
+        self.commits, self.fail = [], fail
+
+    def create_commit(self, repo, operations, repo_type, revision, commit_message):
+        if self.fail:
+            self.fail -= 1
+            raise RuntimeError("429 too many commits")
+        ops = [
+            ("copy", op.src_path_in_repo, op.path_in_repo)
+            if hasattr(op, "src_path_in_repo")
+            else ("delete", op.path_in_repo)
+            for op in operations
+        ]
+        self.commits.append((repo, revision, ops, commit_message))
+
+
+def test_tidy_copies_then_deletes_in_batches(monkeypatch):
+    monkeypatch.setattr(embed_missing.time, "sleep", lambda seconds: None)
+    api = RenameApi(fail=1)
+    paths = ["embeddings/train-00000-of-00001.parquet", "embeddings/train-orig-00000.parquet"]
+    assert embed_missing.tidy(api, 7, paths, limit=1) == 2
+    assert api.commits == [
+        (
+            embed_missing.REPO,
+            "refs/pr/7",
+            [
+                ("copy", "embeddings/train-00000-of-00001.parquet", "embeddings/train-00000.parquet"),
+                ("delete", "embeddings/train-00000-of-00001.parquet"),
+            ],
+            "Embeddings: 1 files renamed",
+        ),
+        (
+            embed_missing.REPO,
+            "refs/pr/7",
+            [
+                ("copy", "embeddings/train-orig-00000.parquet", "embeddings/train-00001.parquet"),
+                ("delete", "embeddings/train-orig-00000.parquet"),
+            ],
+            "Embeddings: 1 files renamed",
+        ),
+    ]
+    assert embed_missing.tidy(api, 7, ["embeddings/train-00000.parquet"]) == 0
+
+
+def test_embed_missing_tidy_renames_the_pull_request_files(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from georeset import cli
+
+    queue = Queue(tmp_path / "queue")
+    queue.ensure()
+    (queue.root / "plan.json").write_text(json.dumps({"pr": 5}))
+    listing = {"embeddings": ["embeddings/train-orig-00000.parquet"], "embeddings_en": []}
+    monkeypatch.setattr(embed_missing, "pr_remote", lambda q: SimpleNamespace(files=listing.get))
+    seen = []
+    monkeypatch.setattr(cli, "HfApi", lambda: "api")
+    monkeypatch.setattr(embed_missing, "tidy", lambda api, pr, paths: seen.append((api, pr, paths)) or 1)
+    result = CliRunner().invoke(cli.app, ["embed-missing-tidy", "--queue", str(queue.root)])
+    assert result.exit_code == 0, result.output
+    assert result.output == "1 files renamed\n"
+    assert seen == [("api", 5, ["embeddings/train-orig-00000.parquet"])]

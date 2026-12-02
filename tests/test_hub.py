@@ -63,24 +63,11 @@ def test_upload_units_order(tmp_path):
     ]
 
 
-def test_upload_units_add_scenes_before_assets(tmp_path):
+def test_upload_units_add_the_vector_folders_before_assets(tmp_path):
     out = _out(tmp_path)
-    for d in ["scene_photos", "scenes"]:
+    for d in ["embeddings_en", "embeddings"]:
         (out / d).mkdir()
-    assert hub.upload_units(out)[-4:] == ["polygons", "scenes", "scene_photos", "assets"]
-
-
-def test_upload_units_add_the_fused_extras_before_assets(tmp_path):
-    out = _out(tmp_path)
-    for d in ["embeddings_en", "polygons_labels_shares", "embeddings"]:
-        (out / d).mkdir()
-    assert hub.upload_units(out)[-5:] == [
-        "polygons",
-        "embeddings",
-        "polygons_labels_shares",
-        "embeddings_en",
-        "assets",
-    ]
+    assert hub.upload_units(out)[-4:] == ["polygons", "embeddings", "embeddings_en", "assets"]
 
 
 def test_upload_units_skip_missing_folders(tmp_path):
@@ -196,53 +183,6 @@ def test_download(tmp_path, monkeypatch):
         "revision": "abc",
         "local_dir": tmp_path,
     }
-
-
-def test_publish_space_creates_a_static_space_and_replaces_its_data(tmp_path, monkeypatch):
-    from types import SimpleNamespace
-
-    api = _FakeApi()
-    api.upload_folder = lambda **kwargs: (
-        api.calls.append(("upload_folder", (), kwargs))
-        or SimpleNamespace(commit_url="https://hf.co/spaces/me/s/commit/1")
-    )
-    monkeypatch.setattr(hub, "HfApi", lambda: api)
-    assert hub.publish_space(tmp_path, "me/s") == "https://hf.co/spaces/me/s/commit/1"
-    assert api.calls[0] == (
-        "create_repo",
-        ("me/s",),
-        {"repo_type": "space", "space_sdk": "static", "exist_ok": True},
-    )
-    upload = api.calls[1][2]
-    assert (
-        upload["repo_type"] == "space"
-        and upload["delete_patterns"] == ["data/**"]
-        and upload["folder_path"] == tmp_path
-    )
-
-
-def test_folder_commits_keeps_the_asked_folders(monkeypatch):
-    from types import SimpleNamespace
-
-    entries = [
-        SimpleNamespace(path="data", last_commit=SimpleNamespace(oid="c1")),
-        SimpleNamespace(path="README.md", last_commit=SimpleNamespace(oid="c9")),
-        SimpleNamespace(path="scenes", last_commit=SimpleNamespace(oid="c2")),
-        SimpleNamespace(path="embeddings", last_commit=None),
-    ]
-    seen = {}
-
-    class _Api:
-        def list_repo_tree(self, repo, **kwargs):
-            seen.update(repo=repo, **kwargs)
-            return entries
-
-    monkeypatch.setattr(hub, "HfApi", _Api)
-    assert hub.folder_commits("me/d", "rev", ("data", "scenes", "embeddings")) == {
-        "data": "c1",
-        "scenes": "c2",
-    }
-    assert seen == {"repo": "me/d", "repo_type": "dataset", "revision": "rev", "expand": True}
 
 
 def test_revision_of(monkeypatch):

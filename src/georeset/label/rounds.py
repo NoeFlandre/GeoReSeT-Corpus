@@ -13,10 +13,6 @@ from typing import Any
 from georeset.label import config, parse, prompt, tokenizer
 
 SLUG = "lfm25-dspark"  # the model and draft of the current configuration
-# What decides the output: a round exists only if every generation agrees on it.
-SINGLE = ("config_fingerprint", "model", "draft", "sglang_version")
-# What ran it (hardware, speed settings, code versions): many values are expected, so they are listed.
-MANY = ("serving_fingerprint", "gpu")
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,27 +45,6 @@ def current(code_commit: str) -> Round:
         prompt_sha256=prompt.PROMPT_SHA256,
         parser_version=parse.PARSER_VERSION,
         code_commits=[code_commit],
-    )
-
-
-def backfilled(recorded: dict[str, list[str]]) -> Round:
-    """Round 1 from the generations' provenance: one output configuration, and everything that ran it.
-
-    The labels were produced with the benchmark's prompt, so the name uses its hash.
-    """
-    for field in SINGLE:
-        values = recorded.get(field, [])
-        if len(values) != 1:
-            raise ValueError(f"the generations record {len(values)} values for {field}; refusing to pick one")
-    fields: dict[str, Any] = {field: recorded[field][0] for field in SINGLE}
-    fields |= {field: sorted(recorded.get(field, [])) for field in MANY}
-    return Round(
-        name=name_for(SLUG, prompt.PROMPT_SHA256),
-        slug=SLUG,
-        config=fields,
-        prompt_sha256=prompt.PROMPT_SHA256,
-        parser_version=parse.PARSER_VERSION,
-        code_commits=sorted(recorded.get("code_commit", [])),
     )
 
 

@@ -118,7 +118,7 @@ def test_result_names_number_the_results_in_order():
 
 def test_fetch_needs_every_shard_embedded(bucket, tmp_path, monkeypatch):
     bucket.data["work/00000.parquet"] = b""
-    monkeypatch.setattr(embedding.fuse, "fetch_corpus", lambda *a: pytest.fail("fetched"))
+    monkeypatch.setattr(embedding.release, "fetch_corpus", lambda *a: pytest.fail("fetched"))
     with pytest.raises(RuntimeError, match=r"^work shards are left: embedding is not finished$"):
         embedding.fetch(tmp_path / "out", tmp_path / "work", bucket)
 
@@ -128,9 +128,9 @@ def test_fetch_gets_the_release_its_context_and_the_vectors(bucket, tmp_path, mo
     bucket.data.update({"results/00001.parquet": b"1", "results/00000.parquet": b"0"})
     calls = []
     monkeypatch.setattr(embedding.hub, "revision_of", lambda repo, ref: f"{repo}@{ref}")
-    monkeypatch.setattr(embedding.fuse, "fetch_corpus", lambda *a: calls.append(("corpus", *a)))
+    monkeypatch.setattr(embedding.release, "fetch_corpus", lambda *a: calls.append(("corpus", *a)))
     monkeypatch.setattr(embedding.hub, "snapshot", lambda *a: calls.append(("snapshot", *a)))
-    monkeypatch.setattr(embedding.extras, "restore_context", lambda w: calls.append(("context", w)))
+    monkeypatch.setattr(embedding.release, "restore_context", lambda w: calls.append(("context", w)))
     embedding.fetch(out, work, bucket)
     rev = f"{embedding.REPO}@v1.2"
     assert calls == [

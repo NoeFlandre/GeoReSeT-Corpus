@@ -37,9 +37,12 @@ def test_configs_cover_sources_languages_and_extras():
 
 
 def test_folder_configs():
-    assert card.folder_configs(card.SCENE_CONFIGS) == [
-        {"config_name": "scenes", "data_files": [{"split": "train", "path": "scenes/*.parquet"}]},
-        {"config_name": "scene_photos", "data_files": [{"split": "train", "path": "scene_photos/*.parquet"}]},
+    assert card.folder_configs(("labels/r/embeddings", "polygons/eunis")) == [
+        {
+            "config_name": "embeddings",
+            "data_files": [{"split": "train", "path": "labels/r/embeddings/*.parquet"}],
+        },
+        {"config_name": "eunis", "data_files": [{"split": "train", "path": "polygons/eunis/*.parquet"}]},
     ]
     assert card.folder_configs(()) == []
 
@@ -88,22 +91,6 @@ def _context():
     )
 
 
-def _scenes():
-    return card.Scenes(
-        totals={"scenes": 2, "photos": 1500, "median_photos": 750, "words": 40, "countries": 3},
-        labels=pl.DataFrame(
-            {"lulc_label": ["Tundra", "Lake / Pond"], "scenes": [1, 1], "photos": [1000, 500]}
-        ),
-        platforms=pl.DataFrame({"platform": ["flickr"], "photos": [1500], "linked": [0.25]}),
-        locality=pl.DataFrame({"km10": [0], "km100": [1], "km1000": [2]}),
-        raw={"me/raw": "f" * 40},
-    )
-
-
-def _fused():
-    return card.Context(**{**_context().__dict__, "scenes": _scenes()})
-
-
 def test_render_is_a_valid_card():
     text = card.render(_context())
     parsed = DatasetCard(text)
@@ -133,43 +120,8 @@ def test_render_matches_snapshot():
     assert text == SNAPSHOT.read_text()
 
 
-def test_fused_card_is_valid_and_mentions_scenes():
-    text = card.render(_fused())
-    parsed = DatasetCard(text)
-    assert parsed.data.pretty_name == "GeoReSeT Corpus Fused"
-    assert parsed.data.license == ["odbl", "cc-by-sa-4.0", "cc-by-4.0", "other"]
-    assert parsed.data.tags[-2:] == ["street-level-imagery", "scene-description"]
-    assert [c["config_name"] for c in parsed.data.configs][-2:] == ["scenes", "scene_photos"]
-    assert "# GeoReSeT Corpus Fused\n" in text
-    assert "**Plus 2 English scene descriptions" in text
-    assert "| Tundra | 1 | 1,000 |" in text
-    assert "| flickr | 1,500 | 25.0% |" in text
-    assert "| 10 km | 100 km | 1,000 km |" in text
-    assert "`me/raw` @ `fffffff`" in text
-    assert "`polygons`, `scenes`, `scene_photos`." in text
-    assert "7. **Scenes**" in text
-    assert 'load_dataset("me/data", "scene_photos", split="train")' in text
-    assert "$" not in text.replace("$ ", "")
-
-
-FUSED_SNAPSHOT = Path(__file__).parents[1] / "data" / "card_fused_snapshot.md"
-
-
-def test_fused_render_matches_snapshot():
-    """The fused card; regenerate with ``UPDATE_SNAPSHOTS=1`` after reviewing a change."""
-    text = card.render(_fused())
-    if os.environ.get("UPDATE_SNAPSHOTS"):
-        FUSED_SNAPSHOT.write_text(text)
-    assert text == FUSED_SNAPSHOT.read_text()
-
-
-def test_plain_card_has_no_scene_text():
-    assert card.scene_parts(_context()) == dict.fromkeys(card.SCENE_PARTS, "")
+def test_card_has_no_scene_text():
     assert "scene" not in card.render(_context()).lower()
-
-
-def test_scene_template_has_every_part():
-    assert tuple(card.parts(card.SCENES_TEMPLATE.read_text())) == card.SCENE_PARTS
 
 
 def test_parts():
@@ -232,19 +184,6 @@ _LANDUSE = card.Corpus(
     min_texts=50,
     placement="at its location",
 )
-_SCENES = card.Corpus(
-    name="scenes",
-    source="scenes/*.parquet",
-    folder="scene_embeddings",
-    what="scene descriptions",
-    unit="descriptions",
-    selection="distinct scene descriptions",
-    shards=1,
-    min_texts=10,
-    placement="once in every hexagon where its scene has photos",
-    photos="scene_photos/*.parquet",
-    suffix="_scenes",
-)
 
 
 def _themes(corpus=_LANDUSE):
@@ -258,29 +197,13 @@ def _themes(corpus=_LANDUSE):
     )
 
 
-def test_themed_card_shows_maps_legend_and_embeddings():
-    ctx = card.Context(**{**_fused().__dict__, "themes": (_themes(),)})
-    text = card.render(ctx)
+def test_themed_card_lists_the_embeddings():
+    text = card.render(card.Context(**{**_context().__dict__, "themes": (_themes(),)}))
     parsed = DatasetCard(text)
     assert [c["config_name"] for c in parsed.data.configs][-1] == "embeddings"
-    # In Sentences: the maps per source, then the relevant sentences' map with their PCA under it.
-    assert (
-        text.index("## Quick start")
-        < text.index("## Sentences")
-        < text.index("assets/map_wikimedia.png")
-        < text.index("assets/map_landuse.png")
-        < text.index("assets/map_pca.png")
-        < text.index("assets/map_pc3.png")
-        < text.index("### Fields")
-    )
-    assert "* **PC1** (red, 40.0% of the variance)." in text
-    assert "* **PC2** (green, 20.0% of the variance)." in text
-    assert "towns" not in text and "Mostly language" not in text and "pca_axes" not in text
-    assert "Each of the 56 cells of resolution 4 holding 50 sentences or more takes the mean" in text
-    assert "embeddings/train-*.parquet                 relevant sentences, one vector each" in text
-    assert "`scenes`, `scene_photos`, `embeddings`." in text
-    assert "[GeoReSeT Explorer](https://huggingface.co/spaces/me/data)" in text
-    assert "\n8. **Embeddings of the relevant sentences.** The 1,234 distinct sentences" in text
+    assert "\nembeddings/train-*.parquet                 relevant sentences, one vector each" in text
+    assert "`polygons`, `embeddings`." in text
+    assert "\n7. **Embeddings of the relevant sentences.** The 1,234 distinct sentences" in text
     assert "`Instruct: x\\nQuery: `" in text
     assert "$" not in text.replace("$ ", "")
     assert "\n\n\n" not in text.split("---", 2)[2].replace("```\n\n", "")
@@ -291,66 +214,26 @@ def test_themes_step_follows_the_last_method_step():
     assert "Code: https://github.com/me/code\n7. **Embeddings of the relevant sentences.**" in text
 
 
-def test_english_pca_follows_the_sentences_pca_and_shares_its_vectors():
+def test_english_pca_shares_the_sentences_vectors():
     english = replace(
         _LANDUSE,
         name="english",
         what="relevant sentences in English",
         suffix="_english",
     )
-    three = (_themes(), _themes(corpus=english), _themes(corpus=_SCENES))
-    text = card.render(card.Context(**{**_fused().__dict__, "themes": three}))
-    assert (
-        text.index("assets/map_pc3.png")
-        < text.index("assets/map_pca_english.png")
-        < text.index("assets/map_pc3_english.png")
-        < text.index("### Fields")
+    text = card.render(
+        card.Context(**{**_context().__dict__, "themes": (_themes(), _themes(corpus=english))})
     )
-    # Same vectors: one file line, one config, one method step; the scenes' step follows.
-    assert text.count("embeddings/train-*.parquet                 ") == 1
+    # Same vectors: one file line, one config, one method step.
+    assert text.count("embeddings/train-*.parquet ") == 1
     configs = [c["config_name"] for c in DatasetCard(text).data.configs]
-    assert configs.count("embeddings") == 1 and configs[-1] == "scene_embeddings"
-    assert "`scene_photos`, `embeddings`, `scene_embeddings`." in text
+    assert configs.count("embeddings") == 1
     assert "**Embeddings of the relevant sentences in English.**" not in text
-    assert "\n9. **Embeddings of the scene descriptions.**" in text
-
-
-def test_card_with_both_pcas():
-    both = (_themes(), _themes(corpus=_SCENES))
-    text = card.render(card.Context(**{**_fused().__dict__, "themes": both}))
-    configs = [c["config_name"] for c in DatasetCard(text).data.configs]
-    assert configs[-2:] == ["embeddings", "scene_embeddings"]
-    # Each PCA sits after its corpus' density map: the sentences' in the overview, the scenes' in Scenes.
-    assert text.index("## Sentences") < text.index("assets/map_pc3.png") < text.index("## Scenes")
-    assert (
-        text.index("assets/map_scenes.png")
-        < text.index("assets/map_pca_scenes.png")
-        < text.index("assets/map_pc3_scenes.png")
-        < text.index("A description belongs")
-    )
-    assert (
-        "counts once in every hexagon where its scene has photos (resolution 4). Each of the 56 cells" in text
-    )
-    assert "the 56 cells of resolution 4 holding 10 descriptions or more" in text
-    assert "scene_embeddings/train-*.parquet           scene descriptions, one vector each" in text
-    assert "`embeddings`, `scene_embeddings`." in text
-    assert "**Embeddings of the relevant sentences.**" in text
-    assert "\n9. **Embeddings of the scene descriptions.** The 1,234 distinct scene descriptions" in text
-    assert "most frequent language" not in text
 
 
 def test_card_without_themes_has_no_embeddings():
-    names = (
-        "section_landuse",
-        "section_english",
-        "section_english_pool",
-        "section_scenes",
-        "files",
-        "configs",
-        "method",
-    )
-    assert card.theme_parts(_fused()) == dict.fromkeys(names, "")
-    text = card.render(_fused())
+    assert card.theme_parts(_context()) == dict.fromkeys(card.THEME_PARTS, "")
+    text = card.render(_context())
     assert "embeddings" not in text and "map_pca" not in text
 
 
@@ -410,7 +293,7 @@ def test_translation_template_has_every_part():
 
 
 def _extras():
-    return card.Extras(labelled=6, fused={"me/fused": "f" * 40})
+    return card.Extras(labelled=6)
 
 
 EXTRAS_SNAPSHOT = Path(__file__).parents[1] / "data" / "card_extras_snapshot.md"
@@ -421,7 +304,7 @@ def _with_extras(**more):
 
 
 def test_card_with_extras_matches_snapshot():
-    """The translated card plus the copied folders. Regenerate with ``UPDATE_SNAPSHOTS=1``."""
+    """The translated card plus the EUNIS labels. Regenerate with ``UPDATE_SNAPSHOTS=1``."""
     text = card.render(_with_extras(translation=_translation()))
     if os.environ.get("UPDATE_SNAPSHOTS"):
         EXTRAS_SNAPSHOT.write_text(text)
@@ -429,7 +312,7 @@ def test_card_with_extras_matches_snapshot():
     assert "$" not in text.replace("$ ", "")
 
 
-def test_card_with_extras_lists_and_describes_the_copied_folders():
+def test_card_with_extras_lists_and_describes_the_eunis_labels():
     text = card.render(_with_extras(translation=_translation()))
     configs = [c["config_name"] for c in DatasetCard(text).data.configs]
     assert configs.count("eunis") == 1
@@ -450,7 +333,7 @@ def test_extras_template_has_every_part():
 
 
 def _themes_on(folder):
-    corpus = card.Corpus("x", "s", folder, "w", "u", "sel", 1, 1, {}, False, "p")
+    corpus = card.Corpus("x", "s", folder, "w", "u", "sel", 1, 1, "p")
     return card.Themes(corpus, "m", "p", 1, 1, [])
 
 
@@ -459,7 +342,6 @@ def _themes_on(folder):
     [
         ({}, 7),
         ({"translation": _translation()}, 8),
-        ({"scenes": _scenes()}, 8),
         ({"themes": (_themes_on("a"), _themes_on("a"), _themes_on("b"))}, 9),
         ({"translation": _translation(), "themes": (_themes_on("a"),)}, 9),
     ],
@@ -480,7 +362,7 @@ ENGLISH_SNAPSHOT = Path(__file__).parents[1] / "data" / "card_english_snapshot.m
 
 
 def test_card_with_english_vectors_matches_snapshot():
-    """The card of v1.3: translations, copied folders and the English vectors. ``UPDATE_SNAPSHOTS=1``."""
+    """The card of v1.3: translations, EUNIS labels and the English vectors. ``UPDATE_SNAPSHOTS=1``."""
     text = card.render(_with_english(translation=_translation(), extras=_extras()))
     if os.environ.get("UPDATE_SNAPSHOTS"):
         ENGLISH_SNAPSHOT.write_text(text)
@@ -532,11 +414,9 @@ def test_pca_table_lists_each_axis_with_its_variance_only():
     )
 
 
-def test_pca_section_is_empty_without_both_maps_or_on_fused():
+def test_pca_section_is_empty_without_both_maps():
     assert card.pca_parts(_context()) == {"section": ""}
     assert card.pca_parts(card.Context(**{**_context().__dict__, "themes": (_themes(),)})) == {"section": ""}
-    fused = card.Context(**{**_plain_with_pca().__dict__, "scenes": _scenes()})
-    assert "## Principal components" not in card.render(fused)
     assert "## Principal components" in card.render(_plain_with_pca())
 
 
@@ -555,24 +435,6 @@ def test_plain_card_with_pca_matches_snapshot():
     if os.environ.get("UPDATE_SNAPSHOTS"):
         PCA_SNAPSHOT.write_text(text)
     assert text == PCA_SNAPSHOT.read_text()
-
-
-THEMES_SNAPSHOT = Path(__file__).parents[1] / "data" / "card_themes_snapshot.md"
-
-
-def test_fused_card_with_both_pcas_matches_snapshot():
-    """Every line the fused card adds for its two PCAs. Regenerate with ``UPDATE_SNAPSHOTS=1``."""
-    text = card.render(card.Context(**{**_fused().__dict__, "themes": (_themes(), _themes(corpus=_SCENES))}))
-    if os.environ.get("UPDATE_SNAPSHOTS"):
-        THEMES_SNAPSHOT.write_text(text)
-    assert text == THEMES_SNAPSHOT.read_text()
-
-
-def test_copied_folders_go_where_the_corpus_keeps_them():
-    assert card.copied_path(_context(), "embeddings") == "embeddings"
-    assert card.copied_path(_context(), "polygons_labels_shares") == "polygons/eunis"
-    assert card.copied_path(_fused(), "embeddings") == "embeddings"
-    assert card.copied_path(_fused(), "polygons_labels_shares") == "polygons_labels_shares"
 
 
 def test_vectors_are_described_by_their_key():

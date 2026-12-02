@@ -8,7 +8,7 @@ georeset/
   hub.py        Hugging Face Hub I/O
   normalize/    languages, regions, OSM helpers (pure)
   sources/      one adapter per upstream repo + shared base
-  build/        stage, assemble, pipeline, write
+  build/        stage, assemble, pipeline, write; release (fetch a published release)
   publish/      stats, geo (map maths), figures (matplotlib), card rendering, report
 ```
 
@@ -68,31 +68,24 @@ Round 1 is the corpus's original labels, with their raw outputs from the three f
 `label.attach.landuse` gives any pipeline the relevant flag: the release's `landuse` column before v2.0, the current
 round's `yes` decisions from v2.0 on.
 
-* Build (CPU, whole node): `label-round-build` joins the corpus to the generations and writes the round's folder.
-* Propose: `label-round-propose` opens a pull request with `data/`, `labels/` and the card.
-* Finalize, after review: `hub.release` merges the pull request and tags the release.
+Round 1 was built once (v2.0); the code that joined the corpus to the generations and migrated `data/` is kept
+in git history at the tag `archive/round1-migration`.
 
 A release never removes a round already on the Hub: `labels/` is added to, and the registry keeps every round.
 
-## Embeddings and themes
+## What places talk about
 
-Sentences are embedded with `scripts/embed.py`, a self-contained script (PEP 723 dependencies): `microsoft/harrier-oss-v1-0.6b` in bf16, the instruction
-`Identify the land use or land cover described`, L2-normalised vectors stored as float16. Shards already on
-the Hub are skipped, so jobs can be killed, resubmitted or run on several GPUs at once.
+Two PCA maps on the card: the relevant sentences (multilingual, `embeddings`) and the relevant sentences in
+English, original and translated (`embeddings` plus `embeddings_en`). `georeset.pca` builds them on
+Grid'5000 (`pca-*` commands); `georeset.publish.themes` holds the maths and the maps.
 
-```
-georeset themes-sentences --corpus C --sentences S/       distinct texts per shard
-uv run scripts/embed.py S/ --folder F --worker k --workers n   on GPUs; each shard → F/ on the Hub
-georeset themes --corpus C --work work --sentences S/     cell means, PCA, axis ends → work/themes/C/
-georeset card                                             maps, legends
-```
-
-`F` is `embeddings` for the relevant sentences. The themes step fits a PCA on the cell means, and the card shows
-the PCA only: its maps and each component's share of variance, with no axis names or axis reports.
-Maps use the Equal Earth projection (`georeset.publish.geo`) and a single H3 resolution, 4 (about 1,770 km²):
-every count and every map is per resolution-4 cell. Each text counts once, in its own cell, and each cell takes the
-mean embedding of its texts; those with fewer than 20 sentences are dropped and PCA is fitted on the rest.
-The English-only view (`--corpus english`) uses the same vectors, so it has no language effect.
+Vectors: `microsoft/harrier-oss-v1-0.6b` in bf16, the instruction
+`Identify the land use or land cover described`, L2-normalised and stored as float16.
+Maps use the Equal Earth projection (`georeset.publish.geo`) and a single H3 resolution, 4 (about 1,770 km²).
+Each text counts once, in its own cell, and each cell takes the mean embedding of its texts; cells with fewer
+than 20 sentences are dropped and PCA is fitted on the rest. The two passes over the shards (cells, cell means)
+load the next shards in the background. The card shows the PCA only: its maps and each component's share of
+variance, with no axis names or axis reports.
 
 ## English translations
 
