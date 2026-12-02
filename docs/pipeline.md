@@ -7,8 +7,8 @@ georeset/
   cli.py        command line
   hub.py        Hugging Face Hub I/O
   normalize/    languages, regions, OSM helpers (pure)
-  sources/      one adapter per upstream repo + shared base; scenes (geo-rag)
-  build/        stage, assemble, pipeline, write; fuse
+  sources/      one adapter per upstream repo + shared base
+  build/        stage, assemble, pipeline, write
   publish/      stats, geo (map maths), figures (matplotlib), card rendering, report
 ```
 
@@ -54,7 +54,7 @@ labels/rounds.json                         the registry: each round's configurat
 labels/<round>/decisions.parquet           id, text_sha256, decision (yes / no / failed), failure
 labels/<round>/raw/generations-*.parquet   group, text_sha256, raw_output, finish_reason, truncated (4 shards)
 labels/<round>/agreement.json              the parser's agreement with the round's decisions
-labels/<round>/embeddings/                 the relevant sentences' vectors (the Fused build's embeddings, copied)
+labels/<round>/embeddings/                 the relevant sentences' vectors
 labels/<round>/embeddings_en/              the English translations' vectors, one per distinct text_en
 ```
 
@@ -74,65 +74,25 @@ round's `yes` decisions from v2.0 on.
 
 A release never removes a round already on the Hub: `labels/` is added to, and the registry keeps every round.
 
-## Fuse
+## Embeddings and themes
 
-`georeset fuse` builds the fused dataset without rebuilding the corpus:
-
-```
-corpus repo @ v1.0 ──▶ out-fused/{data,unlabelled,polygons}/   (copied as published)
-geo-rag-scenes-raw ──▶ out-fused/scenes/, out-fused/scene_photos/
-                   ──▶ out-fused/README.md, out-fused/assets/  (card with the fused hero)
-```
-
-The raw geo-rag files are pinned in the private repo `NoeFlandre/geo-rag-scenes-raw`.
-`georeset.sources.scenes` keeps one row per described cluster (failed ones dropped, off-vocabulary labels
-mapped), one row per photo (local paths and links to non-reusable photos removed, Mapillary keys turned
-into links), and how far each scene's photos are spread. `scene_photos` repeats each scene's text on its
-photos, sorted by scene so the text compresses to one copy per row group.
-
-## What places talk about
-
-Three PCA maps added to the fused card: the relevant sentences (`--corpus landuse`, the default), the same
-sentences in English only (`--corpus english`: same vectors, no language effect), and the scene descriptions
-(`--corpus scenes`):
-
-```
-georeset themes-sentences --corpus C --sentences S/       distinct texts: 128 shards (landuse), 1 (scenes)
-uv run scripts/embed.py S/ --folder F --worker k --workers n   on GPUs; each shard → F/ on the Hub
-georeset themes --corpus C --work work-fused --sentences S/    cell means, PCA, axis ends → work-fused/themes/C/
-georeset fuse ...                                         card: maps, legends
-```
-
-`F` is `embeddings` for the sentences and `scene_embeddings` for the scenes. `scripts/embed.py` is
-self-contained (PEP 723 dependencies): `microsoft/harrier-oss-v1-0.6b` in bf16, the instruction
+Sentences are embedded with `scripts/embed.py`, a self-contained script (PEP 723 dependencies): `microsoft/harrier-oss-v1-0.6b` in bf16, the instruction
 `Identify the land use or land cover described`, L2-normalised vectors stored as float16. Shards already on
 the Hub are skipped, so jobs can be killed, resubmitted or run on several GPUs at once.
-Maps use the Equal Earth projection (`georeset.publish.geo`) and a single H3 resolution, 4 (about 1,770 km²):
-every count and every map is per resolution-4 cell. Each text counts once, in its own cell (a scene
-description counts in every cell where its scene has photos), and each cell takes the mean embedding of its
-texts; those with fewer than 20 sentences (10 scene descriptions) are dropped and PCA is fitted on the rest.
-The two passes over the shards (cells, cell means) load the next shards in the background. The card shows
+
+```
+georeset themes-sentences --corpus C --sentences S/       distinct texts per shard
+uv run scripts/embed.py S/ --folder F --worker k --workers n   on GPUs; each shard → F/ on the Hub
+georeset themes --corpus C --work work --sentences S/     cell means, PCA, axis ends → work/themes/C/
+georeset card                                             maps, legends
+```
+
+`F` is `embeddings` for the relevant sentences. The themes step fits a PCA on the cell means, and the card shows
 the PCA only: its maps and each component's share of variance, with no axis names or axis reports.
-
-## Explorer Space
-
-[An interactive map](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Corpus-Fused) of the fused dataset,
-on the same two layers: numbers per H3 cell of resolution 4, each cell on its own (no zoom levels, no coarser
-cells, nothing averaged over other cells). The PCA colours are each resolution-4 cell's own colour. It shows only
-the sentences the labelling round decides are relevant
-(`decision` yes), from every source or one; layers: those sentences, scene photos, their most frequent
-language and the three PCA maps; a click shows a cell's numbers, up to three relevant sentences and the
-scene with the most photos there. The dataset itself is not changed.
-
-```
-georeset themes --corpus C ...   (each corpus, as above: also writes every resolution-4 cell's scores)
-georeset space                   data from the dataset's current revision, app files → the Space
-```
-
-`georeset.publish.space` writes the data (`r5/` and `samples/` split by resolution-1
-parent, loaded as the map moves) and `manifest.json`, which names the dataset revision it was built from.
-The app (`georeset/publish/space_app`, a static page: MapLibre, deck.gl, h3-js, hyparquet) shows that
-revision and says when the dataset has changed since: rebuild with the two steps above after each release.
+Maps use the Equal Earth projection (`georeset.publish.geo`) and a single H3 resolution, 4 (about 1,770 km²):
+every count and every map is per resolution-4 cell. Each text counts once, in its own cell, and each cell takes the
+mean embedding of its texts; those with fewer than 20 sentences are dropped and PCA is fitted on the rest.
+The English-only view (`--corpus english`) uses the same vectors, so it has no language effect.
 
 ## English translations
 
@@ -140,8 +100,8 @@ revision and says when the dataset has changed since: rebuild with the two steps
 (`text_en`, `translation`, `translation_language`, `translation_flags`) without changing any other column,
 with [`facebook/nllb-200-3.3B`](https://huggingface.co/facebook/nllb-200-3.3B) and the settings of the benchmark
 that chose it ([`llms-xx-to-en-translation`](https://github.com/NoeFlandre/llms-xx-to-en-translation): greedy,
-float16, output budget 3× the source tokens in [32, 2048] capped at 1,020 decoder positions, its failure checks, GlotLID v4). Everything runs on
-Grid'5000; working files live in the private bucket `NoeFlandre/georeset-translation`, deleted at the end.
+float16, output budget 3× the source tokens in [32, 2048] capped at 1,020 decoder positions, its failure checks, GlotLID v4).
+Everything runs on Grid'5000; working files live in a private Hub bucket, deleted at the end.
 
 ```
 release v1.0 ──translate-plan──▶ bucket work/<unit>/<n>.parquet   distinct (language, text) to translate
@@ -162,14 +122,16 @@ languages NLLB lacks are `unsupported`, unsplit texts `unsplit`. Each distinct t
 by `sha256(code, text)[:16]`; the assembly routes rows again with the same code and the recorded overrides.
 
 ```bash
-# on a Nancy frontend, once
+# on a Grid'5000 frontend, once; every job is a CPU or GPU job in the abaca queue
 oarsub -n georeset-convert -p "gpu_count=0 AND memnode>=98304" -l nodes=1,walltime=1:30 \
-  "bash ~/src/GeoReSeT-Corpus/scripts/g5k/convert_model.sh"
-oarsub -n georeset-plan -p "gpu_count=0" -l nodes=1,walltime=6:00 "bash ~/src/GeoReSeT-Corpus/scripts/g5k/plan_job.sh"
-# GPU jobs on every site until no work shard is left
+  "bash <repo>/scripts/g5k/convert_model.sh"
+oarsub -n georeset-plan -p "gpu_count=0" -l nodes=1,walltime=6:00 "bash <repo>/scripts/g5k/plan_job.sh"
+# GPU jobs on every site until no work shard is left (dispatcher from the g5k-dispatch repo)
 oarsub -n dispatch -p "gpu_count=0" -l nodes=1,walltime=1:00 \
-  "bash ~/src/g5k-dispatch/scripts/dispatch_job.sh ~/src/GeoReSeT-Corpus/configs/translate.yaml"
+  "bash <g5k-dispatch>/scripts/dispatch_job.sh <repo>/configs/translate.yaml"
 # then
-oarsub -n georeset-assemble -p "gpu_count=0 AND memnode>=98304" -l nodes=1,walltime=4:00 "bash ~/src/GeoReSeT-Corpus/scripts/g5k/assemble_job.sh"
+oarsub -n georeset-assemble -p "gpu_count=0 AND memnode>=98304" -l nodes=1,walltime=4:00 "bash <repo>/scripts/g5k/assemble_job.sh"
 georeset translate-finalize --pr <number>   # after reviewing the pull request the assembly opened
 ```
+
+`<repo>` is the path of this repository on the Grid'5000 site, and `<g5k-dispatch>` the path of the dispatcher.

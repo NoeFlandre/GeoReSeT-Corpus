@@ -36,7 +36,15 @@ It has three repositories, each with its dataset on the Hugging Face Hub:
 | [GeoReSeT-geotagged-photos](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos) | [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos) | Recovers geotagged photos and describes each one: embeddings, a landscape score and a caption. |
 | [GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment) | [`NoeFlandre/GeoReSeT-Corpus-Assessment`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment) | Evaluates the corpus: how well an LLM recovers the EUNIS habitat classes of a place from its text. |
 
-All heavy computation runs on [Grid'5000](https://www.grid5000.fr).
+Data flow:
+
+1. **Corpus** (this repository) builds sentences tied to OpenStreetMap polygons, labels them for relevance, translates and embeds them. It publishes [`GeoReSeT-Corpus`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus).
+2. **Photos** recovers geotagged photos from public platforms and describes each one with a caption, a caption embedding and a landscape score. It publishes [`GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos).
+3. **Assessment** reads the corpus and the photos, and measures how well an LLM or a nearest-neighbour method recovers the EUNIS habitat class of a place from its text or its captions. It publishes [`GeoReSeT-Corpus-Assessment`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment).
+
+All heavy computation runs on [Grid'5000](https://www.grid5000.fr), in the `abaca` queue only. Laptops are for ssh, git and text edits.
+
+Where things stand: each repository has a status page (`docs/status.md`, or `STATUS.md` for photos) that lists what is done and what is next. Open items are issues labelled `pending`.
 
 ## Citation
 
