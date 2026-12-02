@@ -108,7 +108,7 @@ self-contained (PEP 723 dependencies): `microsoft/harrier-oss-v1-0.6b` in bf16, 
 `Identify the land use or land cover described`, L2-normalised vectors stored as float16. Shards already on
 the Hub are skipped, so jobs can be killed, resubmitted or run on several GPUs at once.
 Maps use the Equal Earth projection (`georeset.publish.geo`) and a single H3 resolution, 4 (about 1,770 km²):
-every count and every map is per resolution-5 cell. Each text counts once, in its own cell (a scene
+every count and every map is per resolution-4 cell. Each text counts once, in its own cell (a scene
 description counts in every cell where its scene has photos), and each cell takes the mean embedding of its
 texts; those with fewer than 20 sentences (10 scene descriptions) are dropped and PCA is fitted on the rest.
 The two passes over the shards (cells, cell means) load the next shards in the background. The card shows
@@ -118,14 +118,14 @@ the PCA only: its maps and each component's share of variance, with no axis name
 
 [An interactive map](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Corpus-Fused) of the fused dataset,
 on the same two layers: numbers per H3 cell of resolution 4, each cell on its own (no zoom levels, no coarser
-cells, nothing averaged over other cells). The PCA colours are each resolution-5 cell's own colour. It shows only
+cells, nothing averaged over other cells). The PCA colours are each resolution-4 cell's own colour. It shows only
 the sentences the labelling round decides are relevant
 (`decision` yes), from every source or one; layers: those sentences, scene photos, their most frequent
 language and the three PCA maps; a click shows a cell's numbers, up to three relevant sentences and the
 scene with the most photos there. The dataset itself is not changed.
 
 ```
-georeset themes --corpus C ...   (each corpus, as above: also writes every resolution-5 cell's scores)
+georeset themes --corpus C ...   (each corpus, as above: also writes every resolution-4 cell's scores)
 georeset space                   data from the dataset's current revision, app files → the Space
 ```
 
