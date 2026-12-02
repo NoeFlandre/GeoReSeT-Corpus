@@ -201,7 +201,7 @@ def test_themed_card_lists_the_embeddings():
     text = card.render(card.Context(**{**_context().__dict__, "themes": (_themes(),)}))
     parsed = DatasetCard(text)
     assert [c["config_name"] for c in parsed.data.configs][-1] == "embeddings"
-    assert "embeddings/train-*.parquet relevant sentences, one vector each" in text
+    assert "\nembeddings/train-*.parquet                 relevant sentences, one vector each" in text
     assert "`polygons`, `embeddings`." in text
     assert "\n7. **Embeddings of the relevant sentences.** The 1,234 distinct sentences" in text
     assert "`Instruct: x\\nQuery: `" in text
