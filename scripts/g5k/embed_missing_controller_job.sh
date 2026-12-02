@@ -4,10 +4,12 @@
 # two waiting per cluster). It chains one successor (-a) while work is left, and cancels it when done.
 set -euo pipefail
 source "$(dirname "$0")/embed_missing_env.sh"
+# Where the Hub-writing controller runs its oarsub: on nancy, or on this frontend when LOCAL_SITE is set.
+if [ -n "${LOCAL_SITE:-}" ]; then RUN() { bash -c "$1"; }; else RUN() { RUN "$1"; }; fi
 Q="$HOME/georeset-embed"
 SRC="$HOME/georeset-src"
 LOGS="$Q/logs"
-CLUSTERS="granite gres gruss"
+CLUSTERS="${CLUSTERS:-granite gres gruss}"  # abaca clusters of this site
 MAX_WORKERS=12
 mkdir -p "$LOGS" "$Q/queue"
 # Duplicate guard: of several running controllers, the oldest keeps the queue.
@@ -27,14 +29,14 @@ submit_workers() {
     blocked=$(cat "$Q/blocked-$c" 2>/dev/null || echo 0)
     if [ "$((now - blocked))" -lt 7200 ]; then continue; fi  # refused twice: left alone for two hours
     if [ "$waiting" -lt 2 ] && [ "$total" -lt "$MAX_WORKERS" ] && [ "$(ls "$QUEUE/items" | wc -l)" -gt 0 ]; then
-      ssh -o BatchMode=yes nancy.grid5000.fr "oarsub -q abaca -p \"cluster='$c'\" -l gpu=1,walltime=1:00:00 -n embed-missing-worker-$c -O $LOGS/%jobid%.out -E $LOGS/%jobid%.err \"env MINUTES=40 bash $SRC/scripts/g5k/embed_missing_worker_job.sh\"" || { echo "$now" > "$Q/blocked-$c"; continue; }
+      RUN "oarsub -q abaca -p \"cluster='$c'\" -l gpu=1,walltime=1:00:00 -n embed-missing-worker-$c -O $LOGS/%jobid%.out -E $LOGS/%jobid%.err \"env MINUTES=40 bash $SRC/scripts/g5k/embed_missing_worker_job.sh\"" || { echo "$now" > "$Q/blocked-$c"; continue; }
       total=$((total + 1))
     fi
   done
 }
 
 if [ "$(pending)" -gt 0 ] && [ "$recent" -le 5 ]; then
-  successor=$(ssh -o BatchMode=yes nancy.grid5000.fr "oarsub -a $OAR_JOB_ID -q abaca -p gpu_count=0 -l core=2,walltime=12:00:00 -n embed-missing-controller -O $LOGS/%jobid%.out -E $LOGS/%jobid%.err \"bash $SRC/scripts/g5k/embed_missing_controller_job.sh\"" | grep -o 'OAR_JOB_ID=[0-9]*' | cut -d= -f2 || true)
+  successor=$(RUN "oarsub -a $OAR_JOB_ID -q abaca -p gpu_count=0 -l core=2,walltime=12:00:00 -n embed-missing-controller -O $LOGS/%jobid%.out -E $LOGS/%jobid%.err \"bash $SRC/scripts/g5k/embed_missing_controller_job.sh\"" | grep -o 'OAR_JOB_ID=[0-9]*' | cut -d= -f2 || true)
   echo "${successor:-}" > "$Q/controller.successor"
 fi
 
@@ -43,7 +45,7 @@ while true; do
   "$GEORESET" embed-missing-requeue --queue "$QUEUE" --alive "$alive"
   "$GEORESET" embed-missing-commit --queue "$QUEUE"
   if [ "$(pending)" -eq 0 ] && [ -z "$(find "$QUEUE/outbox" -name '*.parquet' 2>/dev/null)" ]; then
-    if [ -s "$Q/controller.successor" ]; then ssh -o BatchMode=yes nancy.grid5000.fr "oardel $(cat "$Q/controller.successor")" || true; fi
+    if [ -s "$Q/controller.successor" ]; then RUN "oardel $(cat "$Q/controller.successor")" || true; fi
     echo "queue done"
     break
   fi
