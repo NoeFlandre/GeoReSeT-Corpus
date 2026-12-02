@@ -413,3 +413,101 @@ def test_hub_listing_is_fetched_once_per_remote(api):
     assert remote.files("embeddings") == ["embeddings/a.parquet"]
     api.files = []
     assert remote.files("embeddings") == ["embeddings/a.parquet"]
+
+
+def test_tidy_names_number_the_release_files_then_the_added_ones():
+    paths = [
+        "embeddings/train-00001-of-00002.parquet",
+        "embeddings/train-orig-00001.parquet",
+        "embeddings/train-00000-of-00002.parquet",
+        "embeddings/train-orig-00000.parquet",
+        "embeddings_en/train-00000-of-00001.parquet",
+        "embeddings_en/train-en-00000.parquet",
+        "embeddings/README.txt",
+        "data/x.parquet",
+    ]
+    assert embed_missing.tidy_names(paths) == {
+        "embeddings/train-00000-of-00002.parquet": "embeddings/train-00000.parquet",
+        "embeddings/train-00001-of-00002.parquet": "embeddings/train-00001.parquet",
+        "embeddings/train-orig-00000.parquet": "embeddings/train-00002.parquet",
+        "embeddings/train-orig-00001.parquet": "embeddings/train-00003.parquet",
+        "embeddings_en/train-00000-of-00001.parquet": "embeddings_en/train-00000.parquet",
+        "embeddings_en/train-en-00000.parquet": "embeddings_en/train-00001.parquet",
+    }
+
+
+def test_tidy_names_resume_a_tidy_that_stopped_half_way():
+    paths = [
+        "embeddings/train-00000.parquet",
+        "embeddings/train-00001-of-00002.parquet",
+        "embeddings/train-orig-00000.parquet",
+    ]
+    assert embed_missing.tidy_names(paths) == {
+        "embeddings/train-00001-of-00002.parquet": "embeddings/train-00001.parquet",
+        "embeddings/train-orig-00000.parquet": "embeddings/train-00002.parquet",
+    }
+    assert embed_missing.tidy_names([f"embeddings/train-0000{i}.parquet" for i in range(3)]) == {}
+
+
+class RenameApi:
+    def __init__(self, fail=0):
+        self.commits, self.fail = [], fail
+
+    def create_commit(self, repo, operations, repo_type, revision, commit_message):
+        if self.fail:
+            self.fail -= 1
+            raise RuntimeError("429 too many commits")
+        ops = [
+            ("copy", op.src_path_in_repo, op.path_in_repo)
+            if hasattr(op, "src_path_in_repo")
+            else ("delete", op.path_in_repo)
+            for op in operations
+        ]
+        self.commits.append((repo, revision, ops, commit_message))
+
+
+def test_tidy_copies_then_deletes_in_batches(monkeypatch):
+    monkeypatch.setattr(embed_missing.time, "sleep", lambda seconds: None)
+    api = RenameApi(fail=1)
+    paths = ["embeddings/train-00000-of-00001.parquet", "embeddings/train-orig-00000.parquet"]
+    assert embed_missing.tidy(api, 7, paths, limit=1) == 2
+    assert api.commits == [
+        (
+            embed_missing.REPO,
+            "refs/pr/7",
+            [
+                ("copy", "embeddings/train-00000-of-00001.parquet", "embeddings/train-00000.parquet"),
+                ("delete", "embeddings/train-00000-of-00001.parquet"),
+            ],
+            "Embeddings: 1 files renamed",
+        ),
+        (
+            embed_missing.REPO,
+            "refs/pr/7",
+            [
+                ("copy", "embeddings/train-orig-00000.parquet", "embeddings/train-00001.parquet"),
+                ("delete", "embeddings/train-orig-00000.parquet"),
+            ],
+            "Embeddings: 1 files renamed",
+        ),
+    ]
+    assert embed_missing.tidy(api, 7, ["embeddings/train-00000.parquet"]) == 0
+
+
+def test_embed_missing_tidy_renames_the_pull_request_files(tmp_path, monkeypatch):
+    from typer.testing import CliRunner
+
+    from georeset import cli
+
+    queue = Queue(tmp_path / "queue")
+    queue.ensure()
+    (queue.root / "plan.json").write_text(json.dumps({"pr": 5}))
+    listing = {"embeddings": ["embeddings/train-orig-00000.parquet"], "embeddings_en": []}
+    monkeypatch.setattr(embed_missing, "pr_remote", lambda q: SimpleNamespace(files=listing.get))
+    seen = []
+    monkeypatch.setattr(cli, "HfApi", lambda: "api")
+    monkeypatch.setattr(embed_missing, "tidy", lambda api, pr, paths: seen.append((api, pr, paths)) or 1)
+    result = CliRunner().invoke(cli.app, ["embed-missing-tidy", "--queue", str(queue.root)])
+    assert result.exit_code == 0, result.output
+    assert result.output == "1 files renamed\n"
+    assert seen == [("api", 5, ["embeddings/train-orig-00000.parquet"])]

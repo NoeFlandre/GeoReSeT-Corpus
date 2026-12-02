@@ -258,6 +258,15 @@ def embed_missing_check(queue: QueueDir = Queued) -> None:
         raise typer.Exit(code=1)
 
 
+@app.command("embed-missing-tidy")
+def embed_missing_tidy(queue: QueueDir = Queued) -> None:
+    """Number the pull request's vectors files train-NNNNN.parquet per folder, after the check (CPU job)."""
+    q = Queue(queue)
+    remote = embed_missing.pr_remote(q)
+    paths = [path for folder in embed_missing.FOLDERS.values() for path in remote.files(folder)]
+    typer.echo(f"{embed_missing.tidy(HfApi(), embed_missing.read_plan(q)['pr'], paths)} files renamed")
+
+
 @app.command("embed-missing-finalize")
 def embed_missing_finalize(queue: QueueDir = Queued) -> None:
     """Merge the checked pull request, tag v2.4, remove the queue."""

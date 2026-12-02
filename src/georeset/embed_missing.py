@@ -24,7 +24,14 @@ import numpy as np
 import polars as pl
 import pyarrow as pa
 import pyarrow.parquet as pq
-from huggingface_hub import CommitOperationAdd, HfApi, HfFileSystem, snapshot_download
+from huggingface_hub import (
+    CommitOperationAdd,
+    CommitOperationCopy,
+    CommitOperationDelete,
+    HfApi,
+    HfFileSystem,
+    snapshot_download,
+)
 
 from georeset import embed_queue, embedding, hub
 from georeset.embed_queue import KEY_COLUMN, Queue
@@ -335,6 +342,49 @@ def check(queue: Queue, remote) -> list[str]:
         for track in FOLDERS
         for problem in _folder_problems(remote, track, expected.filter(pl.col("track") == track)["key"])
     ]
+
+
+def _added(path: str) -> bool:
+    """A file the work added (``train-<track>-<part>``), not one of the release's."""
+    return any(path.rsplit("/", 1)[-1].startswith(f"train-{track}-") for track in FOLDERS)
+
+
+def tidy_names(paths: list[str]) -> dict[str, str]:
+    """The renames that number every vectors file ``train-NNNNN.parquet``, one sequence per folder.
+
+    The release's files keep their order and come first; the added ones follow in theirs. Files already named
+    so keep their name, so a tidy that stopped half way resumes where it stopped.
+    """
+    named = {path: target for folder in FOLDERS.values() for path, target in _numbered(folder, paths).items()}
+    return {path: target for path, target in named.items() if path != target}
+
+
+def _numbered(folder: str, paths: list[str]) -> dict[str, str]:
+    """Each vectors file of ``folder`` and its numbered name: the release's files, then the added ones."""
+    files = sorted(p for p in paths if p.startswith(f"{folder}/") and p.endswith(".parquet"))
+    ordered = sorted(files, key=_added)  # stable: each group keeps its order
+    return {path: f"{folder}/train-{i:05d}.parquet" for i, path in enumerate(ordered)}
+
+
+def tidy(api: HfApi, pr: int, paths: list[str], limit: int = COMMIT_FILES) -> int:
+    """Rename the pull request's vectors files to ``tidy_names`` on the Hub (copy, then delete): no upload."""
+    renames = list(tidy_names(paths).items())
+    for start in range(0, len(renames), limit):
+        batch = renames[start : start + limit]
+        copies = [CommitOperationCopy(src_path_in_repo=src, path_in_repo=dst) for src, dst in batch]
+        operations = [*copies, *(CommitOperationDelete(path_in_repo=src) for src, _ in batch)]
+        retry(
+            lambda operations=operations: api.create_commit(
+                REPO,
+                operations=operations,
+                repo_type="dataset",
+                revision=f"refs/pr/{pr}",
+                commit_message=f"Embeddings: {len(operations) // 2} files renamed",
+            ),
+            tries=6,
+            wait_s=60,
+        )
+    return len(renames)
 
 
 def finalize(queue: Queue) -> None:
