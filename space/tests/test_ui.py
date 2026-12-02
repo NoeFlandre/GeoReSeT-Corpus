@@ -63,7 +63,7 @@ def test_the_page_wires_the_map_search_and_panel(explorer):
     demo = ui.blocks(explorer)
     assert isinstance(demo, gr.Blocks)
     world = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-world")
-    assert [fn() for fn in world.server_fns] == [explorer.corpus.map_cells()]
+    assert world.props["cells"] == explorer.corpus.map_cells()
     pick = next(d for d in demo.fns.values() if d.name == "pick")
     event = gr.EventData(world, {"cell": cell(LYON)})
     _, panel = pick.fn({}, [], [], event)

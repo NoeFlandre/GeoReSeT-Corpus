@@ -30,7 +30,11 @@ ROWS = [
     ("c2", "Le Rhône.", "The Rhone.", "nllb", "fra_Latn", "osm_description", "yes", LYON),
     ("c3", "Sans vecteur.", "No vector.", "nllb", "fra_Latn", "website", "yes", LYON),
 ]
-EMBEDDED = ["a1", "a2", "a3", "b1", "c1", "c2"]  # c3's text has no vector yet
+PAD = " Au bord de la rivière, sous les collines."  # sampled texts have at least MIN_CHARS
+ROWS = [(r[0], r[1] + PAD, *r[2:]) for r in ROWS]
+# d1 is too short to sample.
+ROWS.append(("d1", "Un champ.", "A field.", "nllb", "fra_Latn", "website", "yes", PARIS))
+EMBEDDED = ["a1", "a2", "a3", "b1", "c1", "c2", "d1"]  # c3's text has no vector yet
 ENGLISH = ["a1", "a2", "a3", "c2"]  # c1 shares "Fields." with a1: one vector per distinct text
 TEXTS = {r[0]: r[1] for r in ROWS}
 TEXTS_EN = {r[0]: r[2] for r in ROWS}
@@ -104,13 +108,14 @@ def test_cell_counts_cover_every_relevant_sentence_per_source(release):
     cells = explorer.cell_counts(explorer.relevant(release))
     columns = ["relevant", *explorer.SOURCES]
     got = {row[0]: row[1:] for row in cells.select("cell", *columns).iter_rows()}
-    # relevant, website, osm_description, wikipedia, wikivoyage; a5 and c3 count: they are relevant.
-    assert got == {_cell(PARIS): (5, 4, 0, 1, 0), _cell(LYON): (3, 2, 1, 0, 0)}
+    # relevant, website, osm_description, wikipedia, wikivoyage; a5, c3 and d1 count: they are relevant.
+    assert got == {_cell(PARIS): (6, 5, 0, 1, 0), _cell(LYON): (3, 2, 1, 0, 0)}
 
 
 def test_sample_caps_each_cell_and_source_and_keeps_each_embedded_text_once(release):
     sample = explorer.sample(explorer.relevant(release), release / "embeddings", target=5)
-    # Paris: website 3 (a5 repeats a1), wikipedia 1. Lyon: website 1 (c3 has no vector), description 1.
+    # Paris: website 3 (a5 repeats a1, d1 is short), wikipedia 1.
+    # Lyon: website 1 (c3 has no vector), description 1.
     assert sorted(sample["id"]) == ["a1", "a2", "b1", "c1", "c2"]
     assert sample["cell"].to_list() == [_cell(p) for p in (PARIS, PARIS, PARIS, LYON, LYON)]
     assert sample.columns == list(explorer.SENTENCE_COLUMNS)

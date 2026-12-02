@@ -149,9 +149,6 @@ def blocks(explorer: Explorer) -> gr.Blocks:
     """The whole page."""
     corpus = explorer.corpus
 
-    def cells() -> list[tuple[str, int]]:
-        return corpus.map_cells()
-
     with gr.Blocks(title="GeoReSeT Corpus Explorer", fill_width=True) as demo:
         scores = gr.State({})
         with gr.Row(elem_id="gx-hero"):
@@ -172,7 +169,7 @@ def blocks(explorer: Explorer) -> gr.Blocks:
                 html_template='<div class="gx-map"></div>',
                 js_on_load=ASSETS.joinpath("map.js").read_text(),
                 head=LIBRARIES,
-                server_functions=[cells],
+                cells=corpus.map_cells(),  # ZeroGPU breaks gr.HTML server functions, so the cells ride along
                 elem_id="gx-world",
                 scale=3,
             )

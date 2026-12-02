@@ -5,8 +5,9 @@
 * ``cells.parquet``: every H3 cell (resolution ``RESOLUTION``) holding relevant sentences, with their count
   in total and per source over the whole release, and how many of them are in the sample;
 * ``sentences.parquet``: the sample, ``SENTENCE_COLUMNS``, one row per distinct text. It holds the relevant
-  sentences with a vector in ``embeddings``, at most the same number per (cell, source) pair, chosen by
-  ``id`` (a hash, so an unbiased draw): sparse places and small sources keep all theirs;
+  sentences of at least ``MIN_CHARS`` with a vector in ``embeddings``, at most the same number per
+  (cell, source) pair, chosen by ``id`` (a hash, so an unbiased draw): sparse places and small sources
+  keep all theirs;
 * ``index.faiss``: up to two vectors per sampled sentence, its text's (``embeddings``) and its English
   translation's (``embeddings_en``), under ``vector_id(row, kind)``, both found by the SHA-256 of their text
   (``embed_queue.KEY_COLUMN``). A sentence already in English has one; so a query in any language meets a
@@ -36,6 +37,7 @@ RESOLUTION = geo.CELL_RESOLUTION
 SAMPLE = 1_500_000  # sentences in the sample
 FACTORY = "OPQ128,IVF4096,PQ128"  # 128 bytes per vector, rotated for PQ; about 3M vectors in 4096 lists
 TRAIN = 262_144  # vectors the index is trained on
+MIN_CHARS = 40  # shorter texts are mostly names and fragments ("Rice paddies."): counted, not sampled
 SOURCES = ("website", "osm_description", "wikipedia", "wikivoyage")
 SENTENCE_COLUMNS = (
     "id", "text", "text_en", "translation", "language", "source", "url", "name", "osm_tag",
@@ -92,11 +94,13 @@ def cap(sizes: np.ndarray, target: int) -> int:
 def sample(rows: pl.LazyFrame, embeddings: Path, target: int = SAMPLE) -> pl.DataFrame:
     """At most ``cap`` texts with a vector per (cell, source), the smallest ``id``s; sorted by ``id``.
 
-    A text written more than once counts once, at the row with its smallest ``id``.
+    A text written more than once counts once, at the row with its smallest ``id``; texts shorter than
+    ``MIN_CHARS`` are left out.
     """
     embedded = pl.scan_parquet(embeddings / "*.parquet").select(text_sha256=KEY_COLUMN["embeddings"])
     pool = (
-        rows.join(embedded, on="text_sha256", how="semi")
+        rows.filter(pl.col("text").str.len_chars() >= MIN_CHARS)
+        .join(embedded, on="text_sha256", how="semi")
         .select("id", "text_sha256", "source", "lat", "lon")
         .collect(engine="streaming")
     )

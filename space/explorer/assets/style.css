@@ -49,6 +49,7 @@
 .gx-tour {
   position: fixed; z-index: 1000; max-width: 320px; background: #131821; color: #e6e8ee;
   border: 1px solid #ffb000; border-radius: 12px; padding: 0.9rem 1rem; box-shadow: 0 0 30px rgba(255, 176, 0, 0.25);
+  font-family: Inter, system-ui, sans-serif; font-size: 0.95rem;
 }
 .gx-tour p { margin: 0 0 0.7rem; line-height: 1.45; }
 .gx-tour button { margin-right: 0.4rem; border-radius: 8px; padding: 0.25rem 0.7rem; cursor: pointer; }

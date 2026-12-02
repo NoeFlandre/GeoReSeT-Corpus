@@ -1,10 +1,12 @@
 // The world map: a MapLibre dark basemap with deck.gl H3 hexagons on top. Runs as the `js_on_load` of a
-// gr.HTML component (`element`, `props`, `trigger`, `watch` and `server` come from Gradio).
+// gr.HTML component (`element`, `props`, `trigger` and `watch` come from Gradio; `props.cells` holds the
+// density layer, [[cell, n], ...]).
 //
 // Layers: the density of relevant sentences per cell (log scale, additive blending: dense places glow), the
-// cells of the current search's matches, and the selected cell. Clicking a cell triggers `pick` with it.
+// cells of the current search's matches with a glowing dot on each (so they show at world zoom), and the
+// selected cell. Clicking a cell triggers `pick` with it.
 // `props.value` is a JSON string: {matches: [[cell, n, best], ...], selected: cell, focus: cell}.
-const { MapboxOverlay, H3HexagonLayer } = deck;
+const { MapboxOverlay, H3HexagonLayer, ScatterplotLayer } = deck;
 const RAMP = [[42, 10, 74], [106, 27, 154], [194, 24, 91], [255, 90, 54], [255, 176, 0], [255, 243, 176]];
 const MATCH = [255, 61, 139];
 const GLOW = { blend: true, blendColorOperation: "add", blendColorSrcFactor: "src-alpha", blendColorDstFactor: "one" };
@@ -38,7 +40,7 @@ function state() {
 
 function tooltip({ object, layer }) {
   if (!object) return null;
-  const text = layer.id === "matches"
+  const text = layer.id !== "density"
     ? `${object[1].toLocaleString()} match${object[1] === 1 ? "" : "es"} · best ${object[2].toFixed(2)}`
     : `${object[1].toLocaleString()} relevant sentence${object[1] === 1 ? "" : "s"}`;
   return { text, className: "gx-tooltip" };
@@ -63,6 +65,11 @@ function render() {
         getLineColor: [255, 190, 225, 220], lineWidthMinPixels: 1, stroked: true, extruded: false, pickable: true,
         parameters: GLOW,
       }),
+      new ScatterplotLayer({
+        id: "glow", data: matches, getPosition: (d) => h3.cellToLatLng(d[0]).reverse(),
+        getRadius: (d) => 3 + 7 * Math.sqrt(d[1] / most), radiusUnits: "pixels", getFillColor: [...MATCH, 150],
+        stroked: true, getLineColor: [255, 210, 235, 230], lineWidthMinPixels: 1, pickable: true, parameters: GLOW,
+      }),
       new H3HexagonLayer({
         id: "selected", data: selected ? [[selected]] : [], getHexagon: (d) => d[0], filled: false, stroked: true,
         extruded: false, getLineColor: [255, 255, 255, 255], lineWidthMinPixels: 2.5,
@@ -78,9 +85,9 @@ function focus() {
   map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 5), speed: 1.4 });
 }
 
-map.on("load", async () => {
+map.on("load", () => {
   labels = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
-  cells = await server.cells();
+  cells = props.cells || [];
   const sorted = cells.map((d) => d[1]).sort((a, b) => a - b);
   top = sorted[Math.floor(sorted.length * 0.99)] || 1;
   render();
