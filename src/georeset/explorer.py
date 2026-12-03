@@ -53,6 +53,7 @@ SENTENCE_COLUMNS = (
 TEXT, ENGLISH = 0, 1  # the kinds of vector of a sentence
 PLACE_MIN = 5  # sampled sentences a cell needs for a mean vector
 PLACE_DIMS = 128  # principal components kept to compare places
+SCOPED_LANGUAGES = 20  # languages with a PCA of their own, besides each source's
 
 
 def vector_id[T: (int, pl.Expr)](row: T, kind: int) -> T:
@@ -170,11 +171,19 @@ def read_index(path: Path):
 
 
 def places(
-    sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray, minimum: int = PLACE_MIN
+    sentences: pl.DataFrame,
+    ids: np.ndarray,
+    matrix: np.ndarray,
+    minimum: int = PLACE_MIN,
+    scope: pl.Expr | None = None,
 ) -> tuple[pl.DataFrame, np.ndarray]:
-    """Cells with ``minimum`` sampled texts: PCA colour (``r``, ``g``, ``b``) and ``PLACE_DIMS`` vector."""
+    """Cells with ``minimum`` sampled texts within ``scope``: PCA colour (``r``, ``g``, ``b``) and the
+    ``PLACE_DIMS`` vector (the vectors are only meaningful for the whole sample)."""
     text = ids % 2 == TEXT
-    frame = pl.DataFrame({"cell": sentences["cell"][ids[text] // 2], "at": np.flatnonzero(text)})
+    keep = pl.lit(True) if scope is None else scope
+    kept = sentences.with_columns(keep=keep)["keep"].to_numpy()[ids // 2]
+    chosen = text & kept
+    frame = pl.DataFrame({"cell": sentences["cell"][ids[chosen] // 2], "at": np.flatnonzero(chosen)})
     groups = frame.group_by("cell").agg("at").filter(pl.col("at").list.len() >= minimum).sort("cell")
     if groups.height < 2:  # no PCA without two places
         empty = pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)})
@@ -192,6 +201,28 @@ def places(
     return colours, unit.astype(np.float16)
 
 
+def breakdown(rows: pl.LazyFrame) -> pl.DataFrame:
+    """Per cell, source and language: its relevant sentences, so the layers can follow the filters."""
+    spots = (
+        rows.group_by("lat", "lon", "source", "language").agg(relevant=pl.len()).collect(engine="streaming")
+    )
+    return _with_cells(spots).group_by("cell", "source", "language").agg(pl.col("relevant").sum())
+
+
+def scoped_places(sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray) -> pl.DataFrame:
+    """The PCA colours of each source and of the ``SCOPED_LANGUAGES`` most sampled languages, as ``scope``
+    (``source:wikipedia``, ``language:fra_Latn``), ``cell``, ``r``, ``g``, ``b``."""
+    languages = sentences.group_by("language").len().sort("len", descending=True).head(SCOPED_LANGUAGES)
+    scopes = [("source", "source", s) for s in SOURCES] + [
+        ("language", "language", c) for c in languages["language"]
+    ]
+    parts = []
+    for kind, column, value in scopes:
+        colours, _ = places(sentences, ids, matrix, scope=pl.col(column) == value)
+        parts.append(colours.with_columns(scope=pl.lit(f"{kind}:{value}")))
+    return pl.concat(parts).select("scope", "cell", "r", "g", "b")
+
+
 def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory: str = FACTORY) -> dict:
     """Every file of the explorer's data into ``out``, from the release downloaded in ``release``."""
     import faiss
@@ -206,6 +237,8 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
     ids, matrix = vectors(sentences, release)
     faiss.write_index(index(matrix, ids, factory), str(out / "index.faiss"))
     colours, alike = places(sentences, ids, matrix)
+    scoped_places(sentences, ids, matrix).write_parquet(out / "scoped_places.parquet")
+    breakdown(rows).write_parquet(out / "breakdown.parquet")
     colours.write_parquet(out / "places.parquet")
     np.save(out / "places.npy", alike)
     manifest = {
