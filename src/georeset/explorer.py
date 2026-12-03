@@ -243,14 +243,25 @@ def full_means(
     sums: dict[int, dict[str, np.ndarray]] = {r: {} for r in resolutions}
     counts: dict[int, dict[str, int]] = {r: {} for r in resolutions}
     for shard in sorted(embeddings.glob("*.parquet")):
-        found = pl.read_parquet(shard).join(texts, on="text_sha256", how="inner")
-        if found.height == 0:
-            continue
-        vectors = np.asarray(found["vector"].to_list(), dtype=np.float32)
-        unique, where = np.unique(found.select("lat", "lon").to_numpy(), axis=0, return_inverse=True)
-        for r in resolutions:
-            _accumulate(sums[r], counts[r], _cells_at(unique, r)[where.ravel()], vectors)
+        _accumulate_shard(texts, shard, resolutions, sums, counts)
     return {r: _means(sums[r], counts[r]) for r in resolutions}
+
+
+def _accumulate_shard(
+    texts: pl.DataFrame,
+    shard: Path,
+    resolutions: Sequence[int],
+    sums: dict[int, dict[str, np.ndarray]],
+    counts: dict[int, dict[str, int]],
+) -> None:
+    """Add one embedding shard's texts, located by ``texts``, to every resolution's cells."""
+    found = pl.read_parquet(shard).join(texts, on="text_sha256", how="inner")
+    if found.height == 0:
+        return
+    vectors = np.asarray(found["vector"].to_list(), dtype=np.float32)
+    unique, where = np.unique(found.select("lat", "lon").to_numpy(), axis=0, return_inverse=True)
+    for r in resolutions:
+        _accumulate(sums[r], counts[r], _cells_at(unique, r)[where.ravel()], vectors)
 
 
 def _cells_at(places: np.ndarray, resolution: int) -> np.ndarray:
