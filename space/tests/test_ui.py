@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from conftest import COARSE, LYON, PARIS, cell, cell_at, vector
 
-from explorer import ui
+from eyplorer import ui
 from explorer.corpus import Corpus
 
 QUERIES = {
@@ -209,10 +209,9 @@ def test_a_coarse_cell_lists_the_sentences_inside_it(explorer):
     assert "Des vignes en terrasses" in panel and json.loads(world)["resolution"] == COARSE
 
 
-def test_places_like_this_wait_for_the_maps_own_detail(explorer):
-    world, panel = explorer.similar(cell(PARIS), [], [], COARSE)
-    assert "map&#x27;s own detail" in panel or "map's own detail" in panel
-    assert json.loads(world)["resolution"] == COARSE
+def test_places_like_this_work_at_any_detail(explorer):
+    world, panel = explorer.similar(cell_at(PARIS, COARSE), [], [], COARSE)
+    assert json.loads(world)["resolution"] == COARSE and "read alike" in panel
 
 
 def test_the_zoom_sets_the_detail_when_it_is_automatic(explorer):
