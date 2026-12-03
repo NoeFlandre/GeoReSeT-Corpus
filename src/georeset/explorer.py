@@ -26,6 +26,7 @@ hundred bytes each, so the same build scales from the sample to the whole corpus
 import contextlib
 import itertools
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import h3
@@ -213,16 +214,95 @@ def places(
         empty = pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)})
         return empty, np.zeros((0, PLACE_DIMS), np.float16)
     means = np.stack([matrix[at.to_numpy()].mean(axis=0) for at in groups["at"]])
-    means /= np.linalg.norm(means, axis=1, keepdims=True)
+    return _pca_places(groups["cell"].to_list(), means)
+
+
+def _pca_places(cells: list[str], means: np.ndarray) -> tuple[pl.DataFrame, np.ndarray]:
+    """The PCA of each place's mean vector: its colour (``r``, ``g``, ``b``) and its ``PLACE_DIMS`` vector."""
+    means = means / np.linalg.norm(means, axis=1, keepdims=True)
     centred = means - means.mean(axis=0)
     _, spread, axes = np.linalg.svd(centred, full_matrices=False)
     kept = min(PLACE_DIMS, int((spread > 1e-6 * spread[0]).sum()))  # no axis along which places do not differ
     scores = centred @ axes[:kept].T
     first = np.pad(scores[:, :3], ((0, 0), (0, max(0, 3 - scores.shape[1]))))
     rgb = np.round(stats.unit_scale(first) * 255).astype(np.uint8)
-    colours = pl.DataFrame({"cell": groups["cell"], "r": rgb[:, 0], "g": rgb[:, 1], "b": rgb[:, 2]})
+    colours = pl.DataFrame({"cell": cells, "r": rgb[:, 0], "g": rgb[:, 1], "b": rgb[:, 2]})
     unit = scores / np.maximum(np.linalg.norm(scores, axis=1, keepdims=True), 1e-12)
     return colours, unit.astype(np.float16)
+
+
+def full_means(
+    texts: pl.DataFrame, embeddings: Path, resolutions: Sequence[int] = RESOLUTIONS
+) -> dict[int, tuple[list[str], np.ndarray]]:
+    """The mean embedding of every relevant text in each cell, at each resolution, from all the embedded texts
+    (not the sample): ``{resolution: (cells, means)}`` for the cells with at least ``PLACE_MIN`` texts.
+
+    ``texts`` has one row per relevant text (``text_sha256``, ``lat``, ``lon``); ``embeddings`` holds the
+    vectors, keyed by ``text_sha256``.
+    """
+    sums: dict[int, dict[str, np.ndarray]] = {r: {} for r in resolutions}
+    counts: dict[int, dict[str, int]] = {r: {} for r in resolutions}
+    for shard in sorted(embeddings.glob("*.parquet")):
+        _accumulate_shard(texts, shard, resolutions, sums, counts)
+    return {r: _means(sums[r], counts[r]) for r in resolutions}
+
+
+def _accumulate_shard(
+    texts: pl.DataFrame,
+    shard: Path,
+    resolutions: Sequence[int],
+    sums: dict[int, dict[str, np.ndarray]],
+    counts: dict[int, dict[str, int]],
+) -> None:
+    """Add one embedding shard's texts, located by ``texts``, to every resolution's cells."""
+    found = pl.read_parquet(shard).join(texts, on="text_sha256", how="inner")
+    if found.height == 0:
+        return
+    vectors = np.asarray(found["vector"].to_list(), dtype=np.float32)
+    unique, where = np.unique(found.select("lat", "lon").to_numpy(), axis=0, return_inverse=True)
+    for r in resolutions:
+        _accumulate(sums[r], counts[r], _cells_at(unique, r)[where.ravel()], vectors)
+
+
+def _cells_at(places: np.ndarray, resolution: int) -> np.ndarray:
+    """The H3 cell of each (lat, lon) row at ``resolution``."""
+    return np.array([h3.latlng_to_cell(lat, lon, resolution) for lat, lon in places])
+
+
+def _accumulate(
+    sums: dict[str, np.ndarray], counts: dict[str, int], cells_of: np.ndarray, vectors: np.ndarray
+) -> None:
+    """Add each cell's vectors of one shard to its running sum and count."""
+    order = np.argsort(cells_of, kind="stable")
+    names, starts, sizes = np.unique(cells_of[order], return_index=True, return_counts=True)
+    block = np.add.reduceat(vectors[order], starts, axis=0)
+    for name, total, size in zip(names, block, sizes, strict=True):
+        sums[name] = sums.get(name, 0) + total
+        counts[name] = counts.get(name, 0) + int(size)
+
+
+def _means(sums: dict[str, np.ndarray], counts: dict[str, int]) -> tuple[list[str], np.ndarray]:
+    """The mean of each cell with at least ``PLACE_MIN`` texts."""
+    kept = [cell for cell, n in counts.items() if n >= PLACE_MIN]
+    if not kept:
+        return kept, np.zeros((0, 0), np.float32)
+    return kept, np.stack([sums[cell] / counts[cell] for cell in kept]).astype(np.float32)
+
+
+def full_places(
+    texts: pl.DataFrame, embeddings: Path, resolutions: Sequence[int] = RESOLUTIONS
+) -> dict[int, tuple[pl.DataFrame, np.ndarray]]:
+    """The PCA colours and vectors of every resolution's places, from all their relevant texts."""
+    out = {}
+    for r, (cells, means) in full_means(texts, embeddings, resolutions).items():
+        if len(cells) < 2:  # no PCA without two places
+            out[r] = (
+                pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)}),
+                np.zeros((0, PLACE_DIMS), np.float16),
+            )
+        else:
+            out[r] = _pca_places(cells, means)
+    return out
 
 
 def breakdown(rows: pl.LazyFrame) -> pl.DataFrame:
@@ -274,9 +354,11 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
     cells.write_parquet(out / "cells.parquet")
     ids, matrix = vectors(sentences, release)
     faiss.write_index(index(matrix, ids, factory), str(out / "index.faiss"))
+    texts = rows.sort("id").unique("text_sha256", keep="first").select("text_sha256", "lat", "lon")
+    full = full_places(texts.collect(engine="streaming"), release / "embeddings")
     parts, alikes = [], []
     for resolution in RESOLUTIONS:
-        colours, alike = places(sentences, ids, matrix, resolution=resolution)
+        colours, alike = full[resolution]  # every relevant text, not only the sample
         first = sum(part.height for part in parts)
         parts.append(
             colours.with_columns(

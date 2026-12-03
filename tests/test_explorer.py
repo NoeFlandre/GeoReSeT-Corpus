@@ -254,3 +254,54 @@ def test_publish_app_still_uploads_when_the_space_never_had_data(tmp_path, monke
     monkeypatch.setattr(explorer, "HfApi", Api)
     assert explorer.publish_app(tmp_path) == "https://hf.co/c/2"
     assert calls == ["create", "upload"]
+
+
+def _shard(folder: Path, name: str, rows: list[tuple[str, np.ndarray]]) -> None:
+    """A shard of the embeddings: each text's key and vector."""
+    folder.mkdir(parents=True, exist_ok=True)
+    keys = [r[0] for r in rows]
+    vectors = np.stack([r[1] for r in rows]).astype(np.float16)
+    table = pa.table({"text_sha256": keys, "vector": vector_column(vectors)})
+    pq.write_table(table, folder / name)
+
+
+def test_full_means_average_every_text_of_each_place_across_shards(tmp_path):
+    e = np.eye(8, dtype=np.float32)
+    places = [(f"p{i}", *PARIS) for i in range(5)] + [(f"l{i}", *LYON) for i in range(5)]
+    texts = pl.DataFrame(
+        {
+            "text_sha256": [t[0] for t in places],
+            "lat": [t[1] for t in places],
+            "lon": [t[2] for t in places],
+        }
+    )
+    emb = tmp_path / "embeddings"
+    _shard(emb, "train-00000.parquet", [("p0", e[0]), ("p1", e[1]), ("p2", e[2]), ("l0", e[5]), ("l1", e[5])])
+    _shard(emb, "train-00001.parquet", [("p3", e[3]), ("p4", e[4]), ("l2", e[6]), ("l3", e[7]), ("l4", e[0])])
+    cells, means = explorer.full_means(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
+    assert sorted(cells) == sorted([_cell(PARIS), _cell(LYON)])
+    paris = means[cells.index(_cell(PARIS))]
+    assert np.allclose(paris, e[:5].mean(axis=0), atol=1e-3)  # five texts, averaged over both shards
+    colours, alike = explorer.full_places(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
+    assert sorted(colours["cell"]) == sorted(cells) and alike.shape[0] == 2  # two places: one axis
+
+
+def test_one_place_has_no_pca_and_an_unmatched_shard_is_skipped(tmp_path):
+    e = np.eye(8, dtype=np.float32)
+    texts = pl.DataFrame(
+        {"text_sha256": [f"p{i}" for i in range(5)], "lat": [PARIS[0]] * 5, "lon": [PARIS[1]] * 5}
+    )
+    emb = tmp_path / "embeddings"
+    _shard(emb, "train-00000.parquet", [(f"p{i}", e[i]) for i in range(5)])
+    _shard(emb, "train-00001.parquet", [("unknown", e[0])])  # no relevant text has this key
+    colours, alike = explorer.full_places(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
+    assert colours.height == 0 and alike.shape == (0, explorer.PLACE_DIMS)
+
+
+def test_places_with_too_few_texts_are_left_out(tmp_path):
+    e = np.eye(8, dtype=np.float32)
+    texts = pl.DataFrame({"text_sha256": ["a", "b"], "lat": [PARIS[0]] * 2, "lon": [PARIS[1]] * 2})
+    emb = tmp_path / "embeddings"
+    _shard(emb, "train-00000.parquet", [("a", e[0]), ("b", e[1])])
+    cells, means = explorer.full_means(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
+    assert cells == [] and means.shape == (0, 0)
