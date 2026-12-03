@@ -34,6 +34,7 @@ K = 200  # matches shown by default
 LEGEND_LANGUAGES = 10  # languages with their own colour on the language layer and in its legend
 HINT = '<p class="gx-empty">Click a cell, search, or press “Surprise me”.</p>'
 NOTHING_HERE = '<p class="gx-empty">No sentence here matches these filters.</p>'
+NOT_SIMILAR = '<p class="gx-empty">Places like this are found at the map\'s own detail: pick it to use them.</p>'
 NO_SURPRISE = (
     '<p class="gx-empty">No place matches these filters, so there is nothing to surprise you with.</p>'
 )
@@ -67,15 +68,17 @@ def map_value(
     focus: bool = False,
     similar: list | None = None,
     compare: list | None = None,
+    resolution: int | None = None,
 ) -> str:
-    """The map's state: the layers the filters keep and their PCA, the last search's cells of matches, the
-    selected cell and whether to fly to it, the places that read like it (``[cell, similarity]``), and a
-    comparison's cells (``[cell, lean]``)."""
-    matches = corpus.per_cell(_hits(corpus, scores)).rows() if scores else []
+    """The map's state: the cells at ``resolution`` the filters keep, with their PCA; the last search's cells of
+    matches; the selected cell and whether to fly to it; the places that read like it; and a comparison."""
+    resolution = corpus.resolution if resolution is None else resolution
+    matches = corpus.per_cell(_hits(corpus, scores), resolution).rows() if scores else []
     focused = selected if focus else None
     scope = corpus.pca_scope(sources, languages)
     state = {
-        "cells": corpus.layers(sources, languages),
+        "resolution": resolution,
+        "cells": corpus.layers(sources, languages, resolution),
         "pca_scope": scope,
         "pca_label": None if scope is None else _scope_label(scope),
         "matches": matches,
@@ -105,7 +108,7 @@ def _hits(corpus: Corpus, scores: Scores) -> pl.DataFrame:
 
 
 class Explorer:
-    """What happens on a search, a click on the map, a surprise, and a clear."""
+    """What happens on a search, a click on the map, a surprise, and a clear, at a chosen resolution."""
 
     def __init__(self, corpus: Corpus, encode: Encode, rng: np.random.Generator | None = None) -> None:
         self.corpus = corpus
@@ -113,33 +116,43 @@ class Explorer:
         self.rng = rng or np.random.default_rng()
 
     def search(
-        self, query: str, sources: Sequence[str], languages: Sequence[str], k: int = K
+        self, query: str, sources: Sequence[str], languages: Sequence[str], resolution: int | None = None, k: int = K
     ) -> tuple[str, str, Scores]:
         """The map with the matches of ``query``, the matches as cards, and their scores for later clicks."""
         query = query.strip()
         if not query:
             return (
-                map_value(self.corpus, sources, languages),
+                map_value(self.corpus, sources, languages, resolution=resolution),
                 '<p class="gx-empty">Type what a place looks like.</p>',
                 {},
             )
         hits = self.corpus.search(self.encode(query), int(k), sources, languages)
         scores = dict(zip(hits["row"].to_list(), hits["score"].to_list(), strict=True))
-        head = views.results_header(query, hits.height, self.corpus.per_cell(hits).height)
-        return map_value(self.corpus, sources, languages, scores), head + views.cards(hits), scores
+        head = views.results_header(query, hits.height, self.corpus.per_cell(hits, resolution).height)
+        world = map_value(self.corpus, sources, languages, scores, resolution=resolution)
+        return world, head + views.cards(hits), scores
 
     def run(
-        self, query: str, other: str, sources: Sequence[str], languages: Sequence[str], k: int = K
+        self,
+        query: str,
+        other: str,
+        sources: Sequence[str],
+        languages: Sequence[str],
+        resolution: int,
+        k: int = K,
     ) -> tuple[str, str, Scores]:
         """A search, or a comparison when both ``query`` and ``other`` are given."""
         if query.strip() and other.strip():
-            return self.compare(query, other, sources, languages, k)
-        return self.search(query or other, sources, languages, k)
+            return self.compare(query, other, sources, languages, resolution, k)
+        return self.search(query or other, sources, languages, resolution, k)
 
     def compare(
-        self, first: str, second: str, sources: Sequence[str], languages: Sequence[str], k: int = K
+        self, first: str, second: str, sources: Sequence[str], languages: Sequence[str], resolution: int | None = None, k: int = K
     ) -> tuple[str, str, Scores]:
-        """The map coloured by which query each place leans to, and the closest sentences to each."""
+        """The map coloured by which query each place leans to, and the closest sentences to each.
+
+        It works on the map's own cells: the comparison has no coarser or finer version yet.
+        """
         a, b = self.encode(first.strip()), self.encode(second.strip())
         lean = self.corpus.compare(a, b, int(k), sources, languages)
         best = [views.cards(self.corpus.search(v, SHOWN, sources, languages)) for v in (a, b)]
@@ -147,41 +160,55 @@ class Explorer:
         compare = lean.select("cell", "lean").rows()
         return map_value(self.corpus, sources, languages, compare=compare), panel, {}
 
-    def similar(self, cell: str, sources: Sequence[str], languages: Sequence[str]) -> tuple[str, str]:
-        """The map with the places that read like ``cell`` glowing, and one sentence of each."""
+    def similar(
+        self, cell: str, sources: Sequence[str], languages: Sequence[str], resolution: int | None = None
+    ) -> tuple[str, str]:
+        """The map with the places that read like ``cell`` glowing, and one sentence of each.
+
+        Only at the map's own cells: the places are described on them.
+        """
+        resolution = self.corpus.resolution if resolution is None else resolution
+        if resolution != self.corpus.resolution:
+            return map_value(self.corpus, sources, languages, resolution=resolution), NOT_SIMILAR
         alike = self.corpus.similar(cell, sources, languages)
         mine = self.corpus.sentences.filter(pl.col("cell").is_in(alike["cell"].implode()))
         one = mine.group_by("cell", maintain_order=True).first()
         rows = alike.join(one, on="cell").sort("similarity", descending=True)
-        panel = views.similar_header(
-            self.corpus.cell_info(cell, sources, languages) or {"relevant": 0}, rows.height
-        )
+        info = self.corpus.cell_info(cell, sources, languages) or {"relevant": 0}
         world = map_value(self.corpus, sources, languages, selected=cell, similar=alike.rows())
-        return world, panel + views.place_cards(rows)
+        return world, views.similar_header(info, rows.height) + views.place_cards(rows)
 
     def pick(
-        self, cell: str, scores: Scores, sources: Sequence[str], languages: Sequence[str], focus: bool = False
+        self,
+        cell: str,
+        scores: Scores,
+        sources: Sequence[str],
+        languages: Sequence[str],
+        resolution: int | None = None,
+        focus: bool = False,
     ) -> tuple[str, str]:
         """The map with ``cell`` selected, and its sentences: the last search's matches first."""
-        info = self.corpus.cell_info(cell, sources, languages)
+        info = self.corpus.cell_info(cell, sources, languages, resolution)
         if info is None:
-            selected = cell if self.corpus.has_cell(cell) else None  # a real place, its filters leave nothing
-            return map_value(self.corpus, sources, languages, scores, selected), NOTHING_HERE
-        rows = self.corpus.in_cell(cell, sources, languages)
+            selected = cell if self.corpus.has_cell(cell, resolution) else None  # a real place, filters leave none
+            world = map_value(self.corpus, sources, languages, scores, selected, resolution=resolution)
+            return world, NOTHING_HERE
+        rows = self.corpus.in_cell(cell, sources, languages, resolution)
         if scores:
             rows = rows.join(_hits(self.corpus, scores).select("row", "score"), on="row", how="left")
             rows = rows.sort("score", descending=True, nulls_last=True, maintain_order=True)
         panel = views.cell_header(info, rows.height) + views.cards(rows)
-        return map_value(self.corpus, sources, languages, scores, cell, focus), panel
+        world = map_value(self.corpus, sources, languages, scores, cell, focus, resolution=resolution)
+        return world, panel
 
     def surprise(
-        self, sources: Sequence[str], languages: Sequence[str]
+        self, sources: Sequence[str], languages: Sequence[str], resolution: int | None = None
     ) -> tuple[str, str, Scores, str | None]:
         """A random place the filters keep, flown to, with no search; and the place, now selected."""
-        cell = self.corpus.surprise(self.rng, sources, languages)
+        cell = self.corpus.surprise(self.rng, sources, languages, resolution)
         if cell is None:
-            return map_value(self.corpus, sources, languages), NO_SURPRISE, {}, None
-        return (*self.pick(cell, {}, sources, languages, focus=True), {}, cell)
+            return map_value(self.corpus, sources, languages, resolution=resolution), NO_SURPRISE, {}, None
+        return (*self.pick(cell, {}, sources, languages, resolution, focus=True), {}, cell)
 
     def refresh(
         self,
@@ -190,20 +217,21 @@ class Explorer:
         cell: str | None,
         sources: Sequence[str],
         languages: Sequence[str],
+        resolution: int | None = None,
         k: int = K,
     ) -> tuple:
-        """After a filter changes: the search again, else the selected cell again, else the map redrawn."""
+        """After a filter or the detail changes: the search again, else the selected cell again, else the map."""
         if query.strip() or other.strip():
-            return self.run(query, other, sources, languages, k)
+            return self.run(query, other, sources, languages, resolution, k)
         if cell:
-            return (*self.pick(cell, {}, sources, languages), {})
-        return map_value(self.corpus, sources, languages), gr.skip(), gr.skip()
+            return (*self.pick(cell, {}, sources, languages, resolution), {})
+        return map_value(self.corpus, sources, languages, resolution=resolution), gr.skip(), gr.skip()
 
     def clear(
-        self, sources: Sequence[str], languages: Sequence[str]
+        self, sources: Sequence[str], languages: Sequence[str], resolution: int | None = None
     ) -> tuple[str, str, Scores, None, str, str]:
         """The plain map under the filters: no search, no selection, empty search boxes."""
-        return map_value(self.corpus, sources, languages), HINT, {}, None, "", ""
+        return map_value(self.corpus, sources, languages, resolution=resolution), HINT, {}, None, "", ""
 
 
 def _about(corpus: Corpus) -> str:
@@ -234,8 +262,15 @@ a sentence counts once, with its better score. Each hexagon is an [H3](https://h
 of resolution {corpus.manifest["resolution"]}."""
 
 
-def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Slider]:
-    """Sources as pills, languages by name, and how many matches a search keeps."""
+def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Dropdown, gr.Slider]:
+    """Sources as pills, languages by name, the size of the cells, and how many matches a search keeps."""
+    detail = gr.Dropdown(
+        [(f"{corpus.areas[str(r)]} km² per cell", r) for r in corpus.resolutions],
+        value=corpus.resolution,
+        label="Detail",
+        info="Size of the hexagons.",
+        scale=2,
+    )
     sources = gr.CheckboxGroup(
         [(label, key) for key, label in views.SOURCES.items()],
         label="Sources",
@@ -251,7 +286,7 @@ def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Slider]:
         scale=2,
     )
     k = gr.Slider(10, 1000, value=K, step=10, label="Matches", info="Closest sentences kept.", scale=1)
-    return sources, languages, k
+    return sources, languages, detail, k
 
 
 MAP = """<div class="gx-wrap"><div class="gx-map"></div>
@@ -291,7 +326,7 @@ def blocks(explorer: Explorer) -> gr.Blocks:
             gr.HTML('<span class="gx-try">Try</span>', elem_classes="gx-try-box")
             chips = [gr.Button(text, size="sm", elem_classes="gx-chip") for text in EXAMPLES]
         with gr.Row(elem_id="gx-filters", equal_height=True):
-            sources, languages, k = _filters(corpus)
+            sources, languages, detail, k = _filters(corpus)
         with gr.Row(equal_height=True):
             world = gr.HTML(
                 map_value(corpus),
@@ -311,7 +346,7 @@ def blocks(explorer: Explorer) -> gr.Blocks:
         with gr.Accordion("About, method, download and cite", open=False, elem_id="gx-about"):
             gr.Markdown(_about(corpus))
 
-        filters = [sources, languages]
+        filters = [sources, languages, detail]
         search = (explorer.run, [query, other, *filters, k], [world, panel, scores])
         query.submit(*search)
         other.submit(*search)
@@ -321,14 +356,16 @@ def blocks(explorer: Explorer) -> gr.Blocks:
             control.change(explorer.refresh, [query, other, selected, *filters, k], [world, panel, scores])
 
         def pick(
-            scores: Scores, sources: list[str], languages: list[str], evt: gr.EventData
+            scores: Scores, sources: list[str], languages: list[str], resolution: int, evt: gr.EventData
         ) -> tuple[str, str, str]:
-            return (*explorer.pick(evt.cell, scores, sources, languages), evt.cell)
+            return (*explorer.pick(evt.cell, scores, sources, languages, resolution), evt.cell)
 
         world.pick(pick, [scores, *filters], [world, panel, selected])
 
-        def similar(sources: list[str], languages: list[str], evt: gr.EventData) -> tuple[str, str]:
-            return explorer.similar(evt.cell, sources, languages)
+        def similar(
+            sources: list[str], languages: list[str], resolution: int, evt: gr.EventData
+        ) -> tuple[str, str]:
+            return explorer.similar(evt.cell, sources, languages, resolution)
 
         world.similar(similar, filters, [world, panel])
         surprise.click(explorer.surprise, filters, [world, panel, scores, selected])

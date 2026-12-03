@@ -42,6 +42,7 @@ from georeset.label.text import sha256_text
 from georeset.publish import geo, stats, themes
 
 RESOLUTION = geo.CELL_RESOLUTION
+RESOLUTIONS = (2, 3, 4, 5, 6)  # the cells the map can show: its own, and coarser and finer ones
 SAMPLE = 1_500_000  # sentences in the sample
 FACTORY = "OPQ128,IVF4096,PQ128"  # 128 bytes per vector, rotated for PQ; about 3M vectors in 4096 lists
 TRAIN = 262_144  # vectors the index is trained on
@@ -74,11 +75,24 @@ def relevant(release: Path) -> pl.LazyFrame:
     return pl.scan_parquet(release / "data" / "*" / "*" / "*.parquet").join(yes, on="id")
 
 
-def _with_cells(rows: pl.DataFrame) -> pl.DataFrame:
-    """``rows`` and the H3 cell of their location, as a hex string; each distinct place is looked up once."""
+def _with_cells(rows: pl.DataFrame, resolution: int = RESOLUTION) -> pl.DataFrame:
+    """``rows`` and the H3 cell of their location at ``resolution``, as a hex string; each distinct place is
+    looked up once."""
     places = rows.select("lat", "lon").unique()
-    cells = [h3.latlng_to_cell(lat, lon, RESOLUTION) for lat, lon in places.iter_rows()]
+    cells = [h3.latlng_to_cell(lat, lon, resolution) for lat, lon in places.iter_rows()]
     return rows.join(places.with_columns(cell=pl.Series(cells, dtype=pl.String)), on=["lat", "lon"])
+
+
+def with_resolutions(sentences: pl.DataFrame) -> pl.DataFrame:
+    """``sentences`` with a ``cell_r<resolution>`` column for each of ``RESOLUTIONS`` but the map's own, which
+    stays ``cell``: the cell each sentence is in, so a coarser cell can list its sentences."""
+    for resolution in RESOLUTIONS:
+        if resolution != RESOLUTION:
+            cells = _with_cells(sentences, resolution).select("lat", "lon", "cell").unique(["lat", "lon"])
+            sentences = sentences.join(cells, on=["lat", "lon"], how="left", maintain_order="left").rename(
+                {"cell": f"cell_r{resolution}"}
+            )
+    return sentences
 
 
 def cell_counts(rows: pl.LazyFrame) -> pl.DataFrame:
@@ -203,11 +217,18 @@ def places(
 
 
 def breakdown(rows: pl.LazyFrame) -> pl.DataFrame:
-    """Per cell, source and language: its relevant sentences, so the layers can follow the filters."""
+    """Per resolution, cell, source and language: its relevant sentences, so the layers can follow the filters
+    and the map can show any of ``RESOLUTIONS``."""
     spots = (
         rows.group_by("lat", "lon", "source", "language").agg(relevant=pl.len()).collect(engine="streaming")
     )
-    return _with_cells(spots).group_by("cell", "source", "language").agg(pl.col("relevant").sum())
+    return pl.concat(
+        _with_cells(spots, resolution)
+        .group_by("cell", "source", "language")
+        .agg(pl.col("relevant").sum())
+        .with_columns(resolution=pl.lit(resolution, pl.Int64))
+        for resolution in RESOLUTIONS
+    )
 
 
 def scope_list(sentences: pl.DataFrame) -> list[tuple[str, pl.Expr]]:
@@ -237,6 +258,7 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
     out.mkdir(parents=True, exist_ok=True)
     rows = relevant(release)
     sentences = sample(rows, release / "embeddings", target)
+    sentences = with_resolutions(sentences)
     sentences.write_parquet(out / "sentences.parquet")
     sampled = sentences.group_by("cell").agg(sampled=pl.len().cast(pl.Int64))
     cells = cell_counts(rows).join(sampled, on="cell", how="left").fill_null(0)
@@ -254,6 +276,8 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
         "sentences": sentences.height,
         "vectors": len(ids),
         "places": colours.height,
+        "resolutions": list(RESOLUTIONS),
+        "areas": {str(r): geo.cell_area_km2(r) for r in RESOLUTIONS},
         "factory": factory,
         "model": themes.MODEL,
         "prompt": themes.PROMPT,

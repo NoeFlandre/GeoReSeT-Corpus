@@ -121,6 +121,8 @@ def data(tmp_path: Path) -> Path:
     manifest = {
         "revision": "abc123",
         "resolution": 4,
+        "resolutions": [3, 4],
+        "areas": {"3": "12,000", "4": "1,770"},
         "sentences": len(SENTENCES),
         "vectors": len(ids),
         "factory": "IVF1,Flat",
