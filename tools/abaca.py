@@ -288,7 +288,7 @@ def relaunch_stale(
     job: Job,
     max_wait_s: float,
 ) -> list[int]:
-    """Cancel this user's ``prefix`` jobs queued past ``max_wait_s``, then resubmit them.
+    """Cancel this user's ``prefix`` jobs queued past ``max_wait_s``, resubmit them.
 
     The resubmitted shards go where GPUs are free now, on any compatible cluster.
     """
