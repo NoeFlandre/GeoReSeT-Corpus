@@ -17,9 +17,7 @@ BATCH = 4096
 
 
 def _tokenizer(model_id: str, revision: str) -> Any:
-    from transformers import (
-        AutoTokenizer,  # ty: ignore[unresolved-import]  # the `tokenize` extra, CPU jobs only
-    )
+    from transformers import AutoTokenizer  # ty: ignore[unresolved-import]  # the `tokenize` extra, CPU jobs only
 
     return AutoTokenizer.from_pretrained(model_id, revision=revision)
 
