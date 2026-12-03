@@ -83,3 +83,15 @@ def test_fetch_release_takes_the_release_and_the_given_folders(tmp_path, monkeyp
     calls.clear()
     release.fetch_release(out, work, "v9")
     assert calls == [("corpus", release.REPO, rev, out, work), ("context", work)]
+
+
+def test_finalize_merges_tags_then_deletes_the_bucket(monkeypatch):
+    calls = []
+    monkeypatch.setattr(release.hub, "release", lambda repo, n, tag: calls.append(("release", repo, n, tag)))
+
+    class Bucket:
+        def remove(self):
+            calls.append(("remove",))
+
+    release.finalize(9, "v2.5", Bucket())
+    assert calls == [("release", release.REPO, 9, "v2.5"), ("remove",)]

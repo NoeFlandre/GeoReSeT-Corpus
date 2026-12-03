@@ -15,10 +15,10 @@ import polars as pl
 
 from georeset import hub, workqueue
 from georeset.build import release
+from georeset.build.release import REPO
 from georeset.translate import assemble, models, plan, route, worker
 from georeset.translate.store import Bucket
 
-REPO = "NoeFlandre/GeoReSeT-Corpus"
 RELEASE = "v1.0"  # the release the translations are added to
 MEMORY_GB = 16  # NLLB 3.3B in float16 and its batches
 MODEL_DIR = "model"
@@ -148,9 +148,3 @@ PR_TITLE = (
 def propose(out: Path) -> str:
     """Open a pull request with the translated release, for review; ``polygons`` (unchanged) is left out."""
     return hub.propose(out, REPO, PR_TITLE, ("polygons",))
-
-
-def finalize(number: int, bucket: Bucket) -> None:
-    """Merge the reviewed pull request, tag the release, delete the bucket."""
-    hub.release(REPO, number, NEXT_RELEASE)
-    bucket.remove()

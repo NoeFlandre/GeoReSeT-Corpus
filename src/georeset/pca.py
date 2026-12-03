@@ -5,7 +5,7 @@ compute   (CPU job) release ``RELEASE``: the relevant sentences placed by the SH
           (``text_sha256``) and ``embeddings_en`` (``text_en_sha256``); translations failing a check of
           ``translation_drop.DROPPED_FLAGS`` are left out; ``themes.compute`` for both maps, into the bucket
 propose   (CPU job) the release's card with the two maps, its figures, and a pull request on the dataset
-          with only the figures and the card; ``finalize`` merges, tags ``NEXT_RELEASE``, empties the bucket
+          with only the figures and the card; ``pca-finalize`` merges, tags ``NEXT_RELEASE``, drops the bucket
 """
 
 from pathlib import Path
@@ -15,6 +15,7 @@ import polars as pl
 from georeset import hub
 from georeset.build import release
 from georeset.build.pipeline import Layout
+from georeset.build.release import CODE_URL, REPO
 from georeset.embed_queue import KEY_COLUMN
 from georeset.label import attach
 from georeset.label.text import sha256_text
@@ -23,8 +24,6 @@ from georeset.translate.store import Bucket
 from georeset.translation_drop import flagged
 
 BUCKET = "NoeFlandre/georeset-pca"
-REPO = release.REPO
-CODE_URL = "https://github.com/NoeFlandre/GeoReSeT-Corpus"
 RELEASE, NEXT_RELEASE = "v2.4", "v2.5"
 ENGLISH_LANGUAGE = "eng_Latn"
 PR_TITLE = "Principal components maps rebuilt on the text-keyed vectors"
@@ -117,9 +116,3 @@ def propose(out: Path, work: Path, bucket: Bucket) -> str:  # pragma: no cover (
     report.build_card(Layout(work, out), REPO, CODE_URL)
     drop = [path.name for path in out.iterdir() if path.name not in KEPT_ON_PR]
     return hub.propose(out, REPO, PR_TITLE, drop)
-
-
-def finalize(number: int, bucket: Bucket) -> None:
-    """Merge the reviewed pull request, tag the release, delete the bucket."""
-    hub.release(REPO, number, NEXT_RELEASE)
-    bucket.remove()

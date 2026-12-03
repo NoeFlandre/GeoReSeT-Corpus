@@ -5,7 +5,7 @@
     work (GPU jobs)    ``georeset.workqueue``: each shard's vectors under ``results/``, one job per free GPU
                        (g5k-dispatch)
     assemble (CPU job) the release, its card context and the vectors as ``embeddings_en``, checked; a pull
-                       request on the dataset; ``finalize`` merges it, tags the release, deletes the bucket
+                       request on the dataset; ``embed-finalize`` merges it, tags it, deletes the bucket
 
 The model, instruction and settings are those of ``embeddings`` (``publish.themes``), so that both sets of
 vectors live in one space. Vectors are L2-normalised and stored as float16.
@@ -24,13 +24,13 @@ import pyarrow as pa
 
 from georeset import hub, workqueue
 from georeset.build import release
+from georeset.build.release import REPO
 from georeset.label import attach
 from georeset.publish import themes
 from georeset.publish.card import EXTRAS_FOLDERS
 from georeset.translate.store import Bucket
 
 BUCKET = "NoeFlandre/georeset-embeddings"
-REPO = release.REPO
 RELEASE, NEXT_RELEASE = "v1.2", "v1.3"
 FOLDER = "embeddings_en"
 RELEASE_FOLDERS = (*release.CORPUS_FOLDERS, *EXTRAS_FOLDERS)
@@ -177,9 +177,3 @@ def assemble(out: Path, work_dir: Path, bucket: Bucket) -> None:
 def propose(out: Path) -> str:
     """Open a pull request with ``embeddings_en`` and the new card; the release's own files are left out."""
     return hub.propose(out, REPO, PR_TITLE, (*RELEASE_FOLDERS, "assets"))
-
-
-def finalize(number: int, bucket: Bucket) -> None:
-    """Merge the reviewed pull request, tag the release, delete the bucket."""
-    hub.release(REPO, number, NEXT_RELEASE)
-    bucket.remove()

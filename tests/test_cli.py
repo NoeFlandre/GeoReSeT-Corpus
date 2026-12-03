@@ -38,7 +38,7 @@ def test_run_chains_every_step(tmp_path, monkeypatch):
         ("build_meta",),
         ("build_shards",),
         ("card",),
-        ("publish", cli.REPO_ID, False),
+        ("publish", cli.REPO, False),
     ]
 
 
@@ -73,7 +73,7 @@ def test_translate_commands_call_their_jobs(tmp_path, monkeypatch, capsys):
     )
     monkeypatch.setattr(cli.translation, "upload_model", lambda f, b: calls.append(("model", f, b)))
     monkeypatch.setattr(cli.translation, "propose", lambda o: f"pr {o}")
-    monkeypatch.setattr(cli.translation, "finalize", lambda n, b: calls.append(("finalize", n, b)))
+    monkeypatch.setattr(cli.release, "finalize", lambda n, tag, b: calls.append(("finalize", n, tag, b)))
     runner = CliRunner()
     assert (
         runner.invoke(
@@ -94,9 +94,9 @@ def test_translate_commands_call_their_jobs(tmp_path, monkeypatch, capsys):
         ("plan", Path("s"), 2, ["a"]),
         ("work", Path("s"), 7, 120.0),
         ("assemble", Path("o"), Path("w"), Path("s")),
-        ("card", cli.REPO_ID),
+        ("card", cli.REPO),
         ("model", Path("m"), "bucket"),
-        ("finalize", 3, "bucket"),
+        ("finalize", 3, "v1.1", "bucket"),
     ]
 
 
@@ -117,7 +117,7 @@ def test_embed_commands_call_their_jobs(monkeypatch):
         lambda layout, repo, url: calls.append(("card", layout, repo, url)) or "README.md",
     )
     monkeypatch.setattr(cli.embedding, "propose", lambda o: f"pr {o}")
-    monkeypatch.setattr(cli.embedding, "finalize", lambda n, b: calls.append(("finalize", n, b)))
+    monkeypatch.setattr(cli.release, "finalize", lambda n, tag, b: calls.append(("finalize", n, tag, b)))
     runner = CliRunner()
     bucket = f"bucket {cli.embedding.BUCKET}"
     assert runner.invoke(cli.app, ["embed-plan", "--scratch", "s"]).output == "5 texts to embed\n"
@@ -132,8 +132,8 @@ def test_embed_commands_call_their_jobs(monkeypatch):
         ("plan", Path("s"), bucket),
         ("work", Path("s"), 7, 120.0),
         ("assemble", Path("o"), Path("w"), bucket),
-        ("card", cli.pipeline.Layout(Path("w"), Path("o")), cli.REPO_ID, cli.CODE_URL),
-        ("finalize", 4, bucket),
+        ("card", cli.pipeline.Layout(Path("w"), Path("o")), cli.REPO, cli.CODE_URL),
+        ("finalize", 4, "v1.3", bucket),
     ]
 
 
@@ -164,7 +164,7 @@ def test_pca_commands_call_their_jobs(monkeypatch):
     monkeypatch.setattr(cli, "Bucket", lambda bucket_id: f"bucket {bucket_id}")
     monkeypatch.setattr(cli.pca, "compute", lambda s, w, b: calls.append(("compute", s, w, b)))
     monkeypatch.setattr(cli.pca, "propose", lambda o, w, b: calls.append(("propose", o, w, b)) or "pr")
-    monkeypatch.setattr(cli.pca, "finalize", lambda n, b: calls.append(("finalize", n, b)))
+    monkeypatch.setattr(cli.release, "finalize", lambda n, tag, b: calls.append(("finalize", n, tag, b)))
     runner = CliRunner()
     bucket = f"bucket {cli.pca.BUCKET}"
     assert runner.invoke(cli.app, ["pca-compute", "--scratch", "s", "--work", "w"]).exit_code == 0
@@ -173,5 +173,5 @@ def test_pca_commands_call_their_jobs(monkeypatch):
     assert calls == [
         ("compute", Path("s"), Path("w"), bucket),
         ("propose", Path("o"), Path("w"), bucket),
-        ("finalize", 5, bucket),
+        ("finalize", 5, "v2.5", bucket),
     ]

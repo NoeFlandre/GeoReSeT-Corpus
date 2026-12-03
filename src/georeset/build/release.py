@@ -1,4 +1,5 @@
-"""Fetch a published release of the corpus and the context its card keeps (pins, translation summary)."""
+"""A published release of the corpus: fetch it with the context its card keeps (pins, translation summary),
+and finalize the pull request that makes the next one."""
 
 import json
 import re
@@ -6,8 +7,10 @@ from pathlib import Path
 
 from georeset import hub
 from georeset.translate import models, route
+from georeset.translate.store import Bucket
 
 REPO = "NoeFlandre/GeoReSeT-Corpus"
+CODE_URL = "https://github.com/NoeFlandre/GeoReSeT-Corpus"
 CORPUS_FOLDERS = ("data", "unlabelled", "polygons")
 _PINNED = re.compile(r"huggingface\.co/datasets/([\w.-]+/[\w.-]+)/tree/([0-9a-f]{40})")
 # Pinned by the cards of v1.2 to v2.3 as the origin of copied folders, not a source; since deleted.
@@ -60,3 +63,9 @@ def fetch_release(out: Path, work: Path, release: str, folders: tuple[str, ...] 
     if folders:
         hub.snapshot(REPO, rev, out, [f"{folder}/*" for folder in folders])
     restore_context(work)
+
+
+def finalize(number: int, tag: str, bucket: Bucket) -> None:
+    """Merge the reviewed pull request ``number``, tag the merged commit ``tag``, delete the job's bucket."""
+    hub.release(REPO, number, tag)
+    bucket.remove()

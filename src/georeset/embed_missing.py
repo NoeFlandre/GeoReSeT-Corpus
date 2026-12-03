@@ -34,12 +34,12 @@ from huggingface_hub import (
 )
 
 from georeset import embed_queue, embedding, hub
+from georeset.build.release import REPO
 from georeset.embed_queue import KEY_COLUMN, Queue
 from georeset.label import attach
 from georeset.label.text import sha256_text
 from georeset.publish import themes
 
-REPO = "NoeFlandre/GeoReSeT-Corpus"
 BASE = "v2.3"  # the release the plan reads
 TAG = "v2.4"
 PR_TITLE = "Add the vectors of the relevant sentences that had none: embeddings and embeddings_en"

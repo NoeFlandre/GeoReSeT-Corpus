@@ -231,16 +231,6 @@ def test_propose_leaves_the_release_files_out(tmp_path, monkeypatch):
     ]
 
 
-def test_finalize_merges_tags_v1_3_then_deletes_the_bucket(bucket, monkeypatch):
-    calls = []
-    monkeypatch.setattr(
-        embedding.hub, "release", lambda repo, n, name: calls.append(("release", repo, n, name))
-    )
-    embedding.finalize(7, bucket)
-    assert calls == [("release", embedding.REPO, 7, "v1.3")]
-    assert bucket.calls == [("remove",)]
-
-
 def test_the_vectors_read_back_as_themes_reads_embeddings(tmp_path):
     from georeset.publish import themes
 
