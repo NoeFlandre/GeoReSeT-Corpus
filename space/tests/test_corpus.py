@@ -3,7 +3,7 @@ import pytest
 from conftest import COARSE, LYON, PARIS, cell, cell_at, vector
 
 from explorer import corpus as corpus_module
-from explorer.corpus import SOURCES, Corpus
+from explorer.corpus import Corpus
 
 
 @pytest.fixture
