@@ -4,7 +4,7 @@ A round is named from its model slug and its prompt hash, e.g. ``lfm25-dspark-p2
 ``labels/<round>/`` of the dataset (its configuration is in ``labels/rounds.json``).
 
 A release before v2.0 carries ``landuse`` inline. From v2.0 the labels live in the current round's sidecar,
-so the flag is the round's ``yes`` decision, joined on id.
+so the flag is the round's ``yes`` decision, joined on id: ``corpus`` reads either.
 """
 
 from pathlib import Path
@@ -27,11 +27,12 @@ def vectors(name: str) -> str:
     return f"labels/{CURRENT}/{name}"
 
 
-def landuse(data: pl.LazyFrame, out: Path) -> pl.LazyFrame:
-    """The rows with a boolean ``landuse``, read from the folder ``out`` when it has no column."""
+def corpus(release: Path) -> pl.LazyFrame:
+    """The rows (``data/``) of the release downloaded in ``release``, with a boolean ``landuse``."""
+    data = pl.scan_parquet(release / "data" / "*" / "*" / "*.parquet")
     if "landuse" in data.collect_schema().names():
         return data
-    decisions = pl.scan_parquet(str(out / "labels" / CURRENT / "decisions.parquet")).select(
+    decisions = pl.scan_parquet(release / "labels" / CURRENT / "decisions.parquet").select(
         "id", landuse=pl.col("decision") == "yes"
     )
     return data.join(decisions, on="id", how="left")

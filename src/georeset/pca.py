@@ -15,7 +15,7 @@ import polars as pl
 from georeset import hub
 from georeset.build import release
 from georeset.build.pipeline import Layout
-from georeset.build.release import CODE_URL, REPO
+from georeset.build.release import REPO
 from georeset.embed_queue import KEY_COLUMN
 from georeset.label import attach
 from georeset.label.text import sha256_text
@@ -93,7 +93,7 @@ def compute(scratch: Path, work: Path, bucket: Bucket) -> None:  # pragma: no co
     folder = scratch / "release"
     patterns = ["data/*", f"labels/{attach.CURRENT}/decisions.parquet", "embeddings/*", "embeddings_en/*"]
     hub.snapshot(REPO, rev, folder, patterns)
-    data = attach.landuse(pl.scan_parquet(folder / "data" / "*" / "*" / "*.parquet"), folder)
+    data = attach.corpus(folder)
     landuse, translated = sentence_shards(data, folder, scratch)
     for name, sentences, vectors, languages in pools(landuse, translated, folder):
         themes.compute(sentences, vectors, work, themes.CORPORA[name], languages=languages)
@@ -113,6 +113,6 @@ def propose(out: Path, work: Path, bucket: Bucket) -> str:  # pragma: no cover (
     # The release, with the folders the card counts (vectors, decisions) and the context its card keeps.
     release.fetch_release(out, work, RELEASE, ("embeddings", "embeddings_en", f"labels/{attach.CURRENT}"))
     fetch_themes(work, bucket)
-    report.build_card(Layout(work, out), REPO, CODE_URL)
+    report.build_card(Layout(work, out), REPO)
     drop = [path.name for path in out.iterdir() if path.name not in KEPT_ON_PR]
     return hub.propose(out, REPO, PR_TITLE, drop)

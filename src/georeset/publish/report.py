@@ -9,6 +9,7 @@ import numpy as np
 import polars as pl
 
 from georeset.build.pipeline import Layout
+from georeset.build.release import CODE_URL
 from georeset.label import attach
 from georeset.publish import card, figures, geo, stats, themes
 
@@ -99,8 +100,8 @@ def english_context(out: Path) -> card.English | None:
     )
 
 
-def build_card(layout: Layout, repo_id: str, code_url: str) -> Path:
-    data = attach.landuse(pl.scan_parquet(layout.out / "data" / "*" / "*" / "*.parquet"), layout.out)
+def build_card(layout: Layout, repo_id: str) -> Path:
+    data = attach.corpus(layout.out)
     draw_maps(data, layout.out)
     figures.language_bars(stats.top_languages(data, TOP_LANGUAGES), layout.out / "assets" / "languages.png")
     polygons = pl.scan_parquet(layout.out / "polygons" / "shapes" / "*.parquet")
@@ -113,7 +114,7 @@ def build_card(layout: Layout, repo_id: str, code_url: str) -> Path:
         polygons=polygons.select(pl.len()).collect().item(),
         areas=stats.polygon_areas(polygons),
         sources=json.loads((layout.work / "revisions.json").read_text()),
-        code_url=code_url,
+        code_url=CODE_URL,
         themes=theme_context(layout.work, layout.out / "assets"),
         translation=translation_context(layout.out, layout.work),
         extras=extras_context(layout.out),

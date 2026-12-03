@@ -70,11 +70,7 @@ def plan(scratch: Path, bucket: Bucket) -> int:
         return json.loads((scratch / "plan.json").read_text())["texts"]
     rev = hub.revision_of(REPO, RELEASE)
     hub.snapshot(REPO, rev, scratch / "release", ["data/*", f"labels/{attach.CURRENT}/*"])
-    rows = selection(
-        attach.landuse(
-            pl.scan_parquet(scratch / "release" / "data" / "*" / "*" / "*.parquet"), scratch / "release"
-        )
-    )
+    rows = selection(attach.corpus(scratch / "release"))
     texts = rows.collect(engine="streaming")
     bucket.put(work_shards(texts, scratch / "work"))
     summary = {"texts": texts.height, "release": rev}
@@ -144,7 +140,7 @@ def fetch(out: Path, work_dir: Path, bucket: Bucket) -> None:
 
 def _checks(out: Path) -> dict[str, pl.LazyFrame]:
     """Each check of ``embeddings_en`` against the release, as a count of the rows that fail it."""
-    data = attach.landuse(pl.scan_parquet(out / "data" / "*" / "*" / "*.parquet"), out)
+    data = attach.corpus(out)
     translated = data.filter(pl.col("landuse") & (pl.col("translation") == "nllb"))
     vectors = pl.scan_parquet(out / attach.vectors(FOLDER) / "*.parquet").select("id", "lat", "lon")
     placed = vectors.join(translated.select("id", "text_en", "lat", "lon"), on="id", suffix="_row")

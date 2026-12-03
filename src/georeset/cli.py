@@ -9,7 +9,7 @@ from huggingface_hub import HfApi
 
 from georeset import embed_missing, embedding, explorer, hub, pca, translation_drop
 from georeset.build import pipeline, release, stage
-from georeset.build.release import CODE_URL, REPO
+from georeset.build.release import REPO
 from georeset.embed_queue import Queue
 from georeset.label import attach
 from georeset.label import jobs as labelling
@@ -30,7 +30,7 @@ Regions = Annotated[list[str] | None, typer.Option("--region", help="Geofabrik s
 
 def _echo_card(work: Path, out: Path, repo: str = REPO) -> None:
     """Write the dataset card of ``out`` for ``repo``, and print its path."""
-    typer.echo(report.build_card(pipeline.Layout(work, out), repo, CODE_URL))
+    typer.echo(report.build_card(pipeline.Layout(work, out), repo))
 
 
 def _stems(regions: list[str] | None) -> list[str]:

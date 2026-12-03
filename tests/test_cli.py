@@ -69,7 +69,7 @@ def test_translate_commands_call_their_jobs(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(cli.translation, "translate", lambda s, o, b: calls.append(("work", s, o, b)) or 3)
     monkeypatch.setattr(cli.translation, "assemble_all", lambda o, w, s: calls.append(("assemble", o, w, s)))
     monkeypatch.setattr(
-        report, "build_card", lambda layout, repo, url: calls.append(("card", repo)) or "README.md"
+        report, "build_card", lambda layout, repo: calls.append(("card", repo)) or "README.md"
     )
     monkeypatch.setattr(cli.translation, "upload_model", lambda f, b: calls.append(("model", f, b)))
     monkeypatch.setattr(cli.translation, "propose", lambda o: f"pr {o}")
@@ -114,7 +114,7 @@ def test_embed_commands_call_their_jobs(monkeypatch):
     monkeypatch.setattr(
         report,
         "build_card",
-        lambda layout, repo, url: calls.append(("card", layout, repo, url)) or "README.md",
+        lambda layout, repo: calls.append(("card", layout, repo)) or "README.md",
     )
     monkeypatch.setattr(cli.embedding, "propose", lambda o: f"pr {o}")
     monkeypatch.setattr(cli.release, "finalize", lambda n, tag, b: calls.append(("finalize", n, tag, b)))
@@ -132,7 +132,7 @@ def test_embed_commands_call_their_jobs(monkeypatch):
         ("plan", Path("s"), bucket),
         ("work", Path("s"), 7, 120.0),
         ("assemble", Path("o"), Path("w"), bucket),
-        ("card", cli.pipeline.Layout(Path("w"), Path("o")), cli.REPO, cli.CODE_URL),
+        ("card", cli.pipeline.Layout(Path("w"), Path("o")), cli.REPO),
         ("finalize", 4, "v1.3", bucket),
     ]
 
@@ -145,7 +145,7 @@ def test_embed_commands_default_to_node_local_folders(monkeypatch):
     monkeypatch.setattr(cli.embedding, "plan", lambda scratch, bucket: seen.append(scratch) or 0)
     monkeypatch.setattr(cli.embedding, "work", lambda s, o, b: seen.append((s, o, b)) or 0)
     monkeypatch.setattr(cli.embedding, "assemble", lambda o, w, b: seen.append((o, w)))
-    monkeypatch.setattr(report, "build_card", lambda layout, repo, url: "README.md")
+    monkeypatch.setattr(report, "build_card", lambda layout, repo: "README.md")
     monkeypatch.setattr(cli.embedding, "propose", lambda o: "pr")
     runner = CliRunner()
     for command in ("embed-plan", "embed-work", "embed-assemble"):
