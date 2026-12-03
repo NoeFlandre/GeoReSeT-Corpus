@@ -399,7 +399,7 @@ def test_embed_missing_commands_call_their_functions(monkeypatch):
     assert calls == [
         ("plan", Path("q"), "v2.3"),
         ("work", "7", 2.0),
-        ("commit", 3),
+        ("commit", 3, 400),
         ("requeue", {"7", "8"}),
         ("finalize", Path("q")),
     ]
