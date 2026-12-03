@@ -117,3 +117,18 @@ def test_the_map_gets_every_cell_and_language_name(explorer):
     similar = next(d for d in demo.fns.values() if d.name == "similar")
     _, panel = similar.fn(gr.EventData(world, {"cell": cell(PARIS)}))
     assert "read alike" in panel
+
+
+def test_clear_puts_the_plain_map_back_and_forgets_the_search_and_selection(explorer):
+    explorer.search("rhone", [], [], k=2)
+    world, panel, scores, selected, query, other = explorer.clear()
+    assert json.loads(world) == json.loads(ui.map_value(explorer.corpus))
+    assert json.loads(world)["matches"] == [] and json.loads(world)["selected"] is None
+    assert panel == ui.HINT and scores == {} and selected is None
+    assert (query, other) == ("", "")
+
+
+def test_the_page_has_a_clear_button_that_resets_the_search(explorer):
+    demo = ui.blocks(explorer)
+    assert any(d.name == "clear" for d in demo.fns.values())
+    assert [b.elem_id for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-clear"] == ["gx-clear"]
