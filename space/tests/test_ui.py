@@ -213,3 +213,20 @@ def test_places_like_this_wait_for_the_maps_own_detail(explorer):
     world, panel = explorer.similar(cell(PARIS), [], [], COARSE)
     assert "map&#x27;s own detail" in panel or "map's own detail" in panel
     assert json.loads(world)["resolution"] == COARSE
+
+
+def test_the_zoom_sets_the_detail_when_it_is_automatic(explorer):
+    demo = ui.blocks(explorer)
+    world = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-world")
+    zoom = next(d for d in demo.fns.values() if d.name == "zoom")
+    state, resolution, selected = zoom.fn([], [], {}, True, gr.EventData(world, {"resolution": COARSE}))
+    assert json.loads(state)["resolution"] == COARSE and resolution == COARSE and selected is None
+    kept = zoom.fn([], [], {}, False, gr.EventData(world, {"resolution": COARSE}))
+    assert all(isinstance(out, type(gr.skip())) for out in kept)
+
+
+def test_the_detail_choice_pins_a_size_or_leaves_it_to_the_zoom(explorer):
+    demo = ui.blocks(explorer)
+    set_detail = next(d for d in demo.fns.values() if d.name == "set_detail")
+    assert set_detail.fn(str(COARSE)) == (COARSE, False)
+    assert set_detail.fn("auto")[1] is True
