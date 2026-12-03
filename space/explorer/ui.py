@@ -280,7 +280,8 @@ of resolution {corpus.manifest["resolution"]}."""
 def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Dropdown, gr.Slider]:
     """Sources as pills, languages by name, the size of the cells, and how many matches a search keeps."""
     detail = gr.Dropdown(
-        [("Auto, by zoom", AUTO)] + [(f"{corpus.areas[str(r)]} km² per cell", str(r)) for r in corpus.resolutions],
+        [("Auto, by zoom", AUTO)]
+        + [(f"{corpus.areas[str(r)]} km² per cell", str(r)) for r in corpus.resolutions],
         value=AUTO,
         label="Detail",
         info="Size of the cells: by zoom, or pinned.",
@@ -379,7 +380,9 @@ def blocks(explorer: Explorer) -> gr.Blocks:
                 return gr.skip(), True
             return int(choice), False
 
-        detail.change(set_detail, [detail], [current, auto]).then(explorer.refresh, redraw, [world, panel, scores])
+        detail.change(set_detail, [detail], [current, auto]).then(
+            explorer.refresh, redraw, [world, panel, scores]
+        )
 
         def pick(
             scores: Scores, sources: list[str], languages: list[str], resolution: int, evt: gr.EventData
