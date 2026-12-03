@@ -256,23 +256,31 @@ def test_publish_app_still_uploads_when_the_space_never_had_data(tmp_path, monke
     assert calls == ["create", "upload"]
 
 
-def _shard(folder: Path, name: str, rows: list[tuple[float, float, np.ndarray]]) -> None:
-    """A shard of the embeddings: each text's place (lat, lon) and vector."""
+def _shard(folder: Path, name: str, rows: list[tuple[str, np.ndarray]]) -> None:
+    """A shard of the embeddings: each text's key and vector."""
     folder.mkdir(parents=True, exist_ok=True)
-    lat, lon = [r[0] for r in rows], [r[1] for r in rows]
-    vectors = np.stack([r[2] for r in rows]).astype(np.float16)
-    table = pa.table({"lat": lat, "lon": lon, "vector": vector_column(vectors)})
+    keys = [r[0] for r in rows]
+    vectors = np.stack([r[1] for r in rows]).astype(np.float16)
+    table = pa.table({"text_sha256": keys, "vector": vector_column(vectors)})
     pq.write_table(table, folder / name)
 
 
 def test_full_means_average_every_text_of_each_place_across_shards(tmp_path):
     e = np.eye(8, dtype=np.float32)
+    places = [(f"p{i}", *PARIS) for i in range(5)] + [(f"l{i}", *LYON) for i in range(5)]
+    texts = pl.DataFrame(
+        {
+            "text_sha256": [t[0] for t in places],
+            "lat": [t[1] for t in places],
+            "lon": [t[2] for t in places],
+        }
+    )
     emb = tmp_path / "embeddings"
-    _shard(emb, "train-00000.parquet", [(*PARIS, e[i]) for i in range(3)] + [(*LYON, e[5])] * 2)
-    _shard(emb, "train-00001.parquet", [(*PARIS, e[i]) for i in (3, 4)] + [(*LYON, e[i]) for i in (6, 7, 0)])
-    cells, means = explorer.full_means(emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
+    _shard(emb, "train-00000.parquet", [("p0", e[0]), ("p1", e[1]), ("p2", e[2]), ("l0", e[5]), ("l1", e[5])])
+    _shard(emb, "train-00001.parquet", [("p3", e[3]), ("p4", e[4]), ("l2", e[6]), ("l3", e[7]), ("l4", e[0])])
+    cells, means = explorer.full_means(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
     assert sorted(cells) == sorted([_cell(PARIS), _cell(LYON)])
     paris = means[cells.index(_cell(PARIS))]
     assert np.allclose(paris, e[:5].mean(axis=0), atol=1e-3)  # five texts, averaged over both shards
-    colours, alike = explorer.full_places(emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
+    colours, alike = explorer.full_places(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
     assert sorted(colours["cell"]) == sorted(cells) and alike.shape[0] == 2  # two places: one axis
