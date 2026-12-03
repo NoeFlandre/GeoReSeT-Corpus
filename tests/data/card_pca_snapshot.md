@@ -56,7 +56,7 @@ WHERE s.region = 'afghanistan' AND s.landuse;
 
 ![Sentences labelled relevant per H3 cell](assets/map_landuse.png)
 
-| Source | Sentences | Words | Polygons | Languages | Regions | `landuse` share |
+| Source | Sentences | Words | Polygons | Languages | Regions | `landuse` share (LFM2.5) |
 |---|---:|---:|---:|---:|---:|---:|
 | wikipedia | 10 | 50 | 3 | 1 | 2 | 40.0% |
 | **total** | 10 | 50 | 3 | 1 | 2 | 40.0% |

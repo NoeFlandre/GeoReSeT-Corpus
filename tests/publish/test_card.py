@@ -133,6 +133,18 @@ def test_card_presents_both_labelling_rounds_alike():
     assert "| Relevant sentences | 31,942,259 (33.0%) | 34,681,125 (35.9%) |" in text
 
 
+def test_source_table_gives_gemma_its_columns_when_by_source_has_them():
+    ctx = _context()
+    by_source = ctx.by_source.with_columns(gemma=pl.lit(0.45), gemma_failed=pl.lit(0.05))
+    text = card.render(replace(ctx, by_source=by_source))
+    assert "| `landuse` share (LFM2.5) | Gemma share | Gemma no answer |" in text
+    assert "| 40.0% | 45.0% | 5.0% |" in text
+
+
+def test_source_table_names_the_landuse_model_without_gemma():
+    assert "| `landuse` share (LFM2.5) |\n" in card.render(_context())
+
+
 def test_card_has_no_scene_text():
     assert "scene" not in card.render(_context()).lower()
 

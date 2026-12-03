@@ -39,6 +39,18 @@ def test_by_source_and_total():
     assert total["landuse"] == 0.75
 
 
+def test_by_source_gives_the_gemma_shares_when_the_rows_have_its_decision():
+    data = _data().with_columns(gemma=pl.Series(["yes", "no", "failed", "yes"]))
+    out = stats.by_source(data)
+    assert out.columns[-2:] == ["gemma", "gemma_failed"]
+    shares = {row["source"]: (row["gemma"], row["gemma_failed"]) for row in out.iter_rows(named=True)}
+    assert shares["total"] == (0.5, 0.25)
+
+
+def test_by_source_has_no_gemma_columns_without_its_decision():
+    assert "gemma" not in stats.by_source(_data()).columns
+
+
 def test_by_source_order_follows_size():
     data = _data().with_columns(source=pl.Series(["a", "b", "b", "b"]))
     assert stats.by_source(data)["source"].to_list() == ["b", "a", "total"]
