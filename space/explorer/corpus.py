@@ -47,7 +47,7 @@ class Corpus:
         self.breakdown = pl.read_parquet(folder / "breakdown.parquet")
         everything = self.places.select("cell", "r", "g", "b").with_columns(scope=pl.lit("all"))
         scoped = pl.read_parquet(folder / "scoped_places.parquet")
-        colours = pl.concat([everything, scoped])
+        colours = pl.concat([everything.select("scope", "cell", "r", "g", "b"), scoped])
         hexes = [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in colours.select("r", "g", "b").iter_rows()]
         self.colours = colours.select("scope", "cell", pca=pl.Series(hexes, dtype=pl.String))
         self.scopes = set(self.colours["scope"].unique().to_list())
