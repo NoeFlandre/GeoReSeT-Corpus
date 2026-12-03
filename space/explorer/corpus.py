@@ -53,7 +53,8 @@ class Corpus:
         scoped = pl.read_parquet(folder / "scoped_places.parquet").with_columns(
             resolution=pl.lit(self.resolution, pl.Int64)
         )  # the source and language PCAs are at the map's own resolution
-        colours = pl.concat([everything.select("resolution", "scope", "cell", "r", "g", "b"), scoped])
+        order = ["resolution", "scope", "cell", "r", "g", "b"]
+        colours = pl.concat([everything.select(order), scoped.select(order)])
         hexes = [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in colours.select("r", "g", "b").iter_rows()]
         self.colours = colours.select("resolution", "scope", "cell", pca=pl.Series(hexes, dtype=pl.String))
         self.scopes = set(self.colours.select("resolution", "scope").unique().iter_rows())
