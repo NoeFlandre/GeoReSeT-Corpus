@@ -4,7 +4,7 @@
 set -euo pipefail
 SRC="$HOME/georeset-src"
 Q="${SITE_Q:-$HOME/georeset-embed}"  # a site whose home is full keeps its queue, environment and model in /tmp
-VENV=/tmp/georeset-venv
+VENV="/tmp/georeset-venv-${OAR_JOB_ID:-$$}"  # per job: jobs sharing a node must not unpack over each other
 GEORESET="$VENV/bin/georeset"
 QUEUE="$Q/queue"
 trap 'rm -rf "$VENV" "/dev/shm/georeset-model-${OAR_JOB_ID:-$$}"' EXIT
@@ -15,5 +15,5 @@ if ! grep -q "^$lock " "$Q/env/READY" 2>/dev/null; then
 fi
 rm -rf "$VENV" && mkdir -p "$VENV"
 zstd -dc "$Q/env/venv.tar.zst" | tar -x -C "$VENV"
-export UV_OFFLINE=1 UV_PROJECT_ENVIRONMENT="$VENV" HF_HOME=/tmp/georeset-hf
+export UV_OFFLINE=1 UV_PROJECT_ENVIRONMENT="$VENV" HF_HOME="/tmp/georeset-hf-${OAR_JOB_ID:-$$}"
 if [ -r "$HOME/.hf_token" ]; then export HF_TOKEN="$(cat "$HOME/.hf_token")"; fi

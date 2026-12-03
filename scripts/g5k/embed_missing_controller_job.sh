@@ -13,7 +13,7 @@ CLUSTERS="${CLUSTERS:-granite gres gruss}"  # abaca clusters of this site
 MAX_WORKERS=12
 mkdir -p "$LOGS" "$Q/queue"
 # Duplicate guard: of several running controllers, the oldest keeps the queue.
-running=$(oarstat -u nflandre 2>/dev/null | awk 'NR>2 && $2=="embed-missing-controller" && $6=="R" {print $1}')
+running=$(oarstat -u 2>/dev/null | awk 'NR>2 && $2 ~ /^embed-missing/ && $6 == "R" {print $1}' || true)
 for other in $running; do if [ "$other" -lt "$OAR_JOB_ID" ]; then echo "older controller $other runs: exiting"; exit 0; fi; done
 # Crash-loop guard: no successor after five starts within an hour.
 echo "$(date +%s)" >> "$Q/controller.starts"
@@ -41,7 +41,7 @@ if [ "$(pending)" -gt 0 ] && [ "$recent" -le 5 ]; then
 fi
 
 while true; do
-  alive=$(oarstat -u nflandre 2>/dev/null | awk 'NR>2 && $2 ~ /^embed-missing-/ {print $1}' | paste -sd, -)
+  alive=$(oarstat -u 2>/dev/null | awk 'NR>2 && $2 ~ /^embed-missing-/ {print $1}' | paste -sd, - || true)
   "$GEORESET" embed-missing-requeue --queue "$QUEUE" --alive "$alive"
   "$GEORESET" embed-missing-commit --queue "$QUEUE"
   if [ "$(pending)" -eq 0 ] && [ -z "$(find "$QUEUE/outbox" -name '*.parquet' 2>/dev/null)" ]; then
