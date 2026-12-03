@@ -17,6 +17,9 @@
   their mean text vectors (one per cell, unit length): the first three components as a colour (``r``,
   ``g``, ``b``, each scaled between its 2nd and 98th percentile, as on the dataset card), and the first
   ``PLACE_DIMS`` as unit vectors (float16, row for row), to find places that read alike;
+* ``reduced.npy``: each sampled sentence's text vector, centred and projected on the sample's first
+  ``REDUCED_DIMS`` principal axes (float16, row for row with ``sentences.parquet``), so the Space computes
+  the PCA of any filter's places (sources, languages) at any resolution;
 * ``manifest.json``: the release, and the model and instruction to embed queries with.
 
 The vectors are inner-product searchable (they are L2-normalised). ``FACTORY`` compresses them to a few
@@ -24,7 +27,6 @@ hundred bytes each, so the same build scales from the sample to the whole corpus
 """
 
 import contextlib
-import itertools
 import json
 from collections.abc import Sequence
 from pathlib import Path
@@ -56,7 +58,7 @@ SENTENCE_COLUMNS = (
 TEXT, ENGLISH = 0, 1  # the kinds of vector of a sentence
 PLACE_MIN = 5  # sampled sentences a cell needs for a mean vector
 PLACE_DIMS = 128  # principal components kept to compare places
-SCOPED_LANGUAGES = 20  # languages with a PCA of their own, besides each source's
+REDUCED_DIMS = 64  # principal axes kept per sampled sentence, for the PCA of any filter's places
 
 
 def vector_id[T: (int, pl.Expr)](row: T, kind: int) -> T:
@@ -184,25 +186,17 @@ def read_index(path: Path):
     return faiss.read_index(str(path))
 
 
-def places(
-    sentences: pl.DataFrame,
-    ids: np.ndarray,
-    matrix: np.ndarray,
-    minimum: int = PLACE_MIN,
-    scope: pl.Expr | None = None,
-    resolution: int = RESOLUTION,
-) -> tuple[pl.DataFrame, np.ndarray]:
-    """The cells at ``resolution`` with ``minimum`` sampled texts within ``scope``: PCA colour (``r``, ``g``,
-    ``b``) and the ``PLACE_DIMS`` vector (the vectors are only meaningful for the whole sample)."""
+def reduced(sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray) -> np.ndarray:
+    """Each sampled sentence's text vector, centred and projected on the first ``REDUCED_DIMS`` principal axes
+    of the sample's text vectors (zero past the vectors' own dimension), as float16 rows of ``sentences``."""
     text = ids % 2 == TEXT
-    keep = pl.lit(True) if scope is None else scope
-    kept = sentences.with_columns(keep=keep)["keep"].to_numpy()[ids // 2]
-    chosen = text & kept
-    cells = sentences[cell_column(resolution)]
-    frame = pl.DataFrame({"cell": cells[ids[chosen] // 2], "at": np.flatnonzero(chosen)})
-    groups = frame.group_by("cell").agg("at").filter(pl.col("at").list.len() >= minimum).sort("cell")
-    means = np.array([matrix[at.to_numpy()].mean(axis=0) for at in groups["at"]])
-    return _pca_places(groups["cell"].to_list(), means)
+    vectors = matrix[text]
+    centred = vectors - vectors.mean(axis=0)
+    _, axes = np.linalg.eigh(centred.T @ centred)  # ascending: the main axes are the last ones
+    kept = axes[:, ::-1][:, :REDUCED_DIMS]
+    out = np.zeros((sentences.height, REDUCED_DIMS), np.float16)
+    out[ids[text] // 2, : kept.shape[1]] = centred @ kept
+    return out
 
 
 def _pca_places(cells: list[str], means: np.ndarray) -> tuple[pl.DataFrame, np.ndarray]:
@@ -306,26 +300,6 @@ def breakdown(rows: pl.LazyFrame) -> pl.DataFrame:
     )
 
 
-def scope_list(sentences: pl.DataFrame) -> list[tuple[str, pl.Expr]]:
-    """The scopes with a PCA of their own, as (name, rows): every set of one to three sources (named
-    ``sources:a+b``, sorted), and the ``SCOPED_LANGUAGES`` most sampled languages (``language:x``)."""
-    combos = [c for r in range(1, len(SOURCES)) for c in itertools.combinations(sorted(SOURCES), r)]
-    by_source = [(f"sources:{'+'.join(c)}", pl.col("source").is_in(list(c))) for c in combos]
-    top = sentences.group_by("language").len().sort("len", descending=True).head(SCOPED_LANGUAGES)
-    return by_source + [(f"language:{code}", pl.col("language") == code) for code in top["language"]]
-
-
-def scoped_places(
-    sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray, chosen: list[tuple[str, pl.Expr]]
-) -> pl.DataFrame:
-    """The PCA colours of each chosen scope: ``scope``, ``cell``, ``r``, ``g``, ``b``."""
-    parts = [
-        places(sentences, ids, matrix, scope=rows)[0].with_columns(scope=pl.lit(name))
-        for name, rows in chosen
-    ]
-    return pl.concat(parts).select("scope", "cell", "r", "g", "b")
-
-
 def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory: str = FACTORY) -> dict:
     """Every file of the explorer's data into ``out``, from the release downloaded in ``release``."""
     import faiss
@@ -354,7 +328,7 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
         )
         alikes.append(alike)
     colours = pl.concat(parts)
-    scoped_places(sentences, ids, matrix, scope_list(sentences)).write_parquet(out / "scoped_places.parquet")
+    np.save(out / "reduced.npy", reduced(sentences, ids, matrix))
     breakdown(rows).write_parquet(out / "breakdown.parquet")
     colours.select("resolution", "cell", "r", "g", "b", "at").write_parquet(out / "places.parquet")
     np.save(out / "places.npy", np.concatenate(alikes))

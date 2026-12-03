@@ -49,6 +49,11 @@ Queries are embedded live, on a ZeroGPU (or on the CPU, a little slower, when no
 and the instruction the corpus was embedded with. Sentences are found in a [FAISS](https://github.com/facebookresearch/faiss)
 index of their vectors, compressed to 128 bytes each.
 
+The PCA layer colours each place by the first three principal components of its mean sentence vector: similar
+colours, similar sentences. With no filter it covers every relevant sentence. With any choice of sources and
+languages, at any zoom, it is computed on the spot from the sampled sentences the filters keep (places with at
+least 5 of them), each kept as its vector on the sample's first 64 principal axes.
+
 How good are the relevance labels? See [GeoReSeT Corpus Assessment](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment).
 
 ## Licenses

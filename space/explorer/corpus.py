@@ -6,6 +6,7 @@ The index holds up to two vectors per sentence (its text and its English transla
 and ``2 * row + 1``), so a search returns each sentence once, with the better of its two scores.
 """
 
+import functools
 import json
 from collections.abc import Sequence
 from pathlib import Path
@@ -17,6 +18,7 @@ import polars as pl
 CANDIDATES = 2_000  # vectors fetched per search, before merging and filtering
 MIN_CELL_SENTENCES = 5  # cells with fewer relevant sentences are left off the map: too sparse to read
 NPROBE = 48  # inverted lists visited per search
+PLACE_MIN = 5  # sampled sentences a place needs for a colour in the PCA of a filter
 SOURCES = ("website", "osm_description", "wikipedia", "wikivoyage")
 
 
@@ -29,6 +31,20 @@ def _filter(
     if languages:
         frame = frame.filter(pl.col("language").is_in(list(languages)))
     return frame
+
+
+def pca_colours(means: np.ndarray) -> list[str]:
+    """Each row's first three principal components as a hex colour, each channel stretched between its 2nd and
+    98th percentile. An axis points to where its largest loading is positive, so that close filters get close
+    colours; an axis along which the rows do not differ stays at zero."""
+    centred = means - means.mean(axis=0)
+    _, spread, axes = np.linalg.svd(centred, full_matrices=False)
+    axes = axes[:3] * (spread[:3, None] > 1e-6 * spread[0])
+    axes *= np.where(axes[np.arange(len(axes)), np.abs(axes).argmax(axis=1)] < 0, -1, 1)[:, None]
+    scores = np.pad(centred @ axes.T, ((0, 0), (0, 3 - len(axes))))
+    low, high = np.percentile(scores, [2, 98], axis=0)
+    channels = np.clip((scores - low) / np.where(high > low, high - low, 1), 0, 1) * 255
+    return [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in channels.round().astype(int)]
 
 
 class Corpus:
@@ -49,32 +65,40 @@ class Corpus:
         self.places = pl.read_parquet(folder / "places.parquet")  # per resolution: colour and vector row
         self.alike = np.load(folder / "places.npy").astype(np.float32)  # each place's vector, by its ``at``
         self.breakdown = pl.read_parquet(folder / "breakdown.parquet")
-        everything = self.places.select("resolution", "cell", "r", "g", "b").with_columns(scope=pl.lit("all"))
-        scoped = pl.read_parquet(folder / "scoped_places.parquet").with_columns(
-            resolution=pl.lit(self.resolution, pl.Int64)
-        )  # the source and language PCAs are at the map's own resolution
-        order = ["resolution", "scope", "cell", "r", "g", "b"]
-        colours = pl.concat([everything.select(order), scoped.select(order)])
-        hexes = [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in colours.select("r", "g", "b").iter_rows()]
-        self.colours = colours.select("resolution", "scope", "cell", pca=pl.Series(hexes, dtype=pl.String))
-        self.scopes = set(self.colours.select("resolution", "scope").unique().iter_rows())
+        self.reduced = np.load(folder / "reduced.npy")  # each sampled sentence's vector on the main axes
+        hexes = [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in self.places.select("r", "g", "b").iter_rows()]
+        self.everything = self.places.select("resolution", "cell", pca=pl.Series(hexes, dtype=pl.String))
+        self._filtered_pca = functools.lru_cache(maxsize=64)(self._sample_pca)
 
-    def pca_scope(
-        self, sources: Sequence[str], languages: Sequence[str], resolution: int | None = None
-    ) -> str | None:
-        """The PCA colours the filters show at ``resolution``: all sentences (no filter, or every source), a
-        set of sources, or one language. ``None`` when there is no PCA of that kind there."""
+    def pca(
+        self, sources: Sequence[str] = (), languages: Sequence[str] = (), resolution: int | None = None
+    ) -> pl.DataFrame:
+        """The PCA colour (``pca``) of each ``cell`` at ``resolution`` for the sentences the filters keep.
+
+        With no filter (or every source) it is the PCA of every relevant text; otherwise, of the places with
+        ``PLACE_MIN`` sampled sentences the filters keep."""
         resolution = self.resolution if resolution is None else resolution
-        sources = [] if set(sources) == set(SOURCES) else sorted(sources)
+        sources = () if set(sources) == set(SOURCES) else tuple(sorted(sources))
         if not sources and not languages:
-            scope = "all"
-        elif sources and not languages:
-            scope = f"sources:{'+'.join(sources)}"
-        elif languages and not sources and len(languages) == 1:
-            scope = f"language:{languages[0]}"
-        else:
-            return None
-        return scope if (resolution, scope) in self.scopes else None
+            return self.everything.filter(pl.col("resolution") == resolution).select("cell", "pca")
+        return self._filtered_pca(sources, tuple(sorted(languages)), resolution)
+
+    def _sample_pca(
+        self, sources: tuple[str, ...], languages: tuple[str, ...], resolution: int
+    ) -> pl.DataFrame:
+        """The PCA of the mean reduced vector of each place with ``PLACE_MIN`` sampled sentences the filters
+        keep; no colour without two such places."""
+        column = self.column(resolution)
+        kept = _filter(self.sentences, sources, languages).select("row", cell=column).sort("cell", "row")
+        groups = kept.group_by("cell", maintain_order=True).agg(n=pl.len())
+        counts = groups["n"].to_numpy()
+        enough = counts >= PLACE_MIN
+        if enough.sum() < 2:
+            return pl.DataFrame(schema={"cell": pl.String, "pca": pl.String})
+        starts = np.concatenate([[0], np.cumsum(counts)[:-1]]).astype(np.int64)
+        sums = np.add.reduceat(self.reduced[kept["row"].to_numpy()].astype(np.float32), starts, axis=0)
+        means = sums[enough] / counts[enough, None]
+        return pl.DataFrame({"cell": groups["cell"].filter(pl.Series(enough)), "pca": pca_colours(means)})
 
     def layers(
         self, sources: Sequence[str] = (), languages: Sequence[str] = (), resolution: int | None = None
@@ -92,9 +116,7 @@ class Corpus:
             .select("cell", name)
             for name in ("language", "source")
         }
-        scope = self.pca_scope(sources, languages, resolution) or ""
-        at_resolution = (pl.col("resolution") == resolution) & (pl.col("scope") == scope)
-        colours = self.colours.filter(at_resolution).select("cell", "pca")
+        colours = self.pca(sources, languages, resolution)
         totals = totals.filter(pl.col("relevant") >= MIN_CELL_SENTENCES)
         out = totals.join(top["language"], on="cell").join(top["source"], on="cell")
         return (

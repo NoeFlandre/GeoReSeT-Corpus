@@ -104,16 +104,9 @@ def data(tmp_path: Path) -> Path:
             "at": pl.UInt32,
         },
     ).write_parquet(tmp_path / "places.parquet")
-    pl.DataFrame(
-        {
-            "scope": ["sources:wikipedia", "sources:website+wikipedia", "language:fra_Latn"],
-            "cell": [cell(PARIS), cell(PARIS), cell(PARIS)],
-            "r": [200, 90, 10],
-            "g": [0, 0, 20],
-            "b": [0, 0, 30],
-        },
-        schema={"scope": pl.String, "cell": pl.String, "r": pl.UInt8, "g": pl.UInt8, "b": pl.UInt8},
-    ).write_parquet(tmp_path / "scoped_places.parquet")
+    # Each sentence's text vector on the sample's main axes: a1 and b1 at opposite ends of the first.
+    reduced = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0]]
+    np.save(tmp_path / "reduced.npy", np.array(reduced, np.float16))
     coarse = {PARIS: cell_at(PARIS, COARSE), LYON: cell_at(LYON, COARSE)}
     pl.DataFrame(
         {
