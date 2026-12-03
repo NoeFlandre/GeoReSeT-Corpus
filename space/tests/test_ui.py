@@ -64,7 +64,7 @@ def test_the_page_wires_the_map_search_and_panel(explorer):
     demo = ui.blocks(explorer)
     assert isinstance(demo, gr.Blocks)
     world = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-world")
-    assert world.props["cells"] == explorer.corpus.map_cells()
+    assert json.loads(world.value)["cells"] == [list(row) for row in explorer.corpus.layers()]
     pick = next(d for d in demo.fns.values() if d.name == "pick")
     event = gr.EventData(world, {"cell": cell(LYON)})
     _, panel, chosen = pick.fn({}, [], [], event)
@@ -103,19 +103,19 @@ def test_two_queries_compare_and_one_searches(explorer):
 
 
 def test_similar_places_glow_and_show_one_sentence_each(explorer):
-    world, panel = explorer.similar(cell(PARIS))
+    world, panel = explorer.similar(cell(PARIS), [], [])
     state = json.loads(world)
     assert state["selected"] == cell(PARIS) and [c for c, _ in state["similar"]] == [cell(LYON)]
     assert "1 place that read alike" in panel and "Le Rhône" in panel
-    assert "too few" in explorer.similar("8a2a1072b59ffff")[1]
+    assert "too few" in explorer.similar("8a2a1072b59ffff", [], [])[1]
 
 
 def test_the_map_gets_every_cell_and_language_name(explorer):
     demo = ui.blocks(explorer)
     world = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-world")
-    assert world.props["names"] == {"fra_Latn": "French"}
+    assert world.props["names"] == {"fra_Latn": "French", "eng_Latn": "English"}
     similar = next(d for d in demo.fns.values() if d.name == "similar")
-    _, panel = similar.fn(gr.EventData(world, {"cell": cell(PARIS)}))
+    _, panel = similar.fn([], [], gr.EventData(world, {"cell": cell(PARIS)}))
     assert "read alike" in panel
 
 

@@ -31,6 +31,9 @@ EXAMPLES = (
     "city park with a lake",
 )
 K = 200  # matches shown by default
+LEGEND_LANGUAGES = 10  # languages with their own colour on the language layer and in its legend
+HINT = '<p class="gx-empty">Click a cell, search, or press “Surprise me”.</p>'
+NOTHING_HERE = '<p class="gx-empty">No relevant sentence here.</p>'
 SHOWN = 8  # closest sentences listed per query in a comparison
 ASSETS = files("explorer").joinpath("assets")
 LIBRARIES = (
@@ -54,18 +57,40 @@ Scores = dict[int, float]  # the last search: sample row → score
 
 def map_value(
     corpus: Corpus,
+    sources: Sequence[str] = (),
+    languages: Sequence[str] = (),
     scores: Scores | None = None,
     selected: str | None = None,
     focus: bool = False,
     similar: list | None = None,
     compare: list | None = None,
 ) -> str:
-    """The map's state: the last search's cells of matches, the selected cell and whether to fly to it, the
-    places that read like it (``[cell, similarity]``), and a comparison's cells (``[cell, lean]``)."""
+    """The map's state: the layers the filters keep and their PCA, the last search's cells of matches, the
+    selected cell and whether to fly to it, the places that read like it (``[cell, similarity]``), and a
+    comparison's cells (``[cell, lean]``)."""
     matches = corpus.per_cell(_hits(corpus, scores)).rows() if scores else []
     focused = selected if focus else None
-    state = {"matches": matches, "selected": selected, "focus": focused, "similar": similar or []}
+    scope = corpus.pca_scope(sources, languages)
+    state = {
+        "cells": corpus.layers(sources, languages),
+        "pca_scope": scope,
+        "pca_label": _scope_label(scope),
+        "matches": matches,
+        "selected": selected,
+        "focus": focused,
+        "similar": similar or [],
+    }
     return json.dumps({**state, "compare": compare or []})
+
+
+def _scope_label(scope: str) -> str:
+    """What a PCA scope is called on the map: a source, a language, or all sentences."""
+    kind, _, value = scope.partition(":")
+    if kind == "source":
+        return views.SOURCES[value]
+    if kind == "language":
+        return views.language_name(value)
+    return "all sentences"
 
 
 def _hits(corpus: Corpus, scores: Scores) -> pl.DataFrame:
@@ -76,7 +101,7 @@ def _hits(corpus: Corpus, scores: Scores) -> pl.DataFrame:
 
 
 class Explorer:
-    """What happens on a search, a click on the map, and a surprise."""
+    """What happens on a search, a click on the map, a surprise, and a clear."""
 
     def __init__(self, corpus: Corpus, encode: Encode, rng: np.random.Generator | None = None) -> None:
         self.corpus = corpus
@@ -89,11 +114,11 @@ class Explorer:
         """The map with the matches of ``query``, the matches as cards, and their scores for later clicks."""
         query = query.strip()
         if not query:
-            return map_value(self.corpus), '<p class="gx-empty">Type what a place looks like.</p>', {}
+            return map_value(self.corpus, sources, languages), '<p class="gx-empty">Type what a place looks like.</p>', {}
         hits = self.corpus.search(self.encode(query), int(k), sources, languages)
         scores = dict(zip(hits["row"].to_list(), hits["score"].to_list(), strict=True))
         head = views.results_header(query, hits.height, self.corpus.per_cell(hits).height)
-        return map_value(self.corpus, scores), head + views.cards(hits), scores
+        return map_value(self.corpus, sources, languages, scores), head + views.cards(hits), scores
 
     def run(
         self, query: str, other: str, sources: Sequence[str], languages: Sequence[str], k: int = K
@@ -111,16 +136,18 @@ class Explorer:
         lean = self.corpus.compare(a, b, int(k), sources, languages)
         best = [views.cards(self.corpus.search(v, SHOWN, sources, languages)) for v in (a, b)]
         panel = views.compare_header(first.strip(), second.strip(), lean.height) + views.columns(*best)
-        return map_value(self.corpus, compare=lean.select("cell", "lean").rows()), panel, {}
+        compare = lean.select("cell", "lean").rows()
+        return map_value(self.corpus, sources, languages, compare=compare), panel, {}
 
-    def similar(self, cell: str) -> tuple[str, str]:
+    def similar(self, cell: str, sources: Sequence[str], languages: Sequence[str]) -> tuple[str, str]:
         """The map with the places that read like ``cell`` glowing, and one sentence of each."""
         alike = self.corpus.similar(cell)
         mine = self.corpus.sentences.filter(pl.col("cell").is_in(alike["cell"].implode()))
         one = mine.group_by("cell", maintain_order=True).first()
         rows = alike.join(one, on="cell").sort("similarity", descending=True)
         panel = views.similar_header(self.corpus.cell_info(cell) or {"relevant": 0}, rows.height)
-        return map_value(self.corpus, selected=cell, similar=alike.rows()), panel + views.place_cards(rows)
+        world = map_value(self.corpus, sources, languages, selected=cell, similar=alike.rows())
+        return world, panel + views.place_cards(rows)
 
     def pick(
         self, cell: str, scores: Scores, sources: Sequence[str], languages: Sequence[str], focus: bool = False
@@ -128,13 +155,13 @@ class Explorer:
         """The map with ``cell`` selected, and its sentences: the last search's matches first."""
         info = self.corpus.cell_info(cell)
         if info is None:
-            return map_value(self.corpus, scores), '<p class="gx-empty">No relevant sentence here.</p>'
+            return map_value(self.corpus, sources, languages, scores), NOTHING_HERE
         rows = self.corpus.in_cell(cell, sources, languages)
         if scores:
             rows = rows.join(_hits(self.corpus, scores).select("row", "score"), on="row", how="left")
             rows = rows.sort("score", descending=True, nulls_last=True, maintain_order=True)
         panel = views.cell_header(info, rows.height) + views.cards(rows)
-        return map_value(self.corpus, scores, cell, focus), panel
+        return map_value(self.corpus, sources, languages, scores, cell, focus), panel
 
     def surprise(self, sources: Sequence[str], languages: Sequence[str]) -> tuple[str, str, Scores, str]:
         """A random place, flown to, with no search; and the place, now selected."""
@@ -150,12 +177,16 @@ class Explorer:
         languages: Sequence[str],
         k: int = K,
     ) -> tuple:
-        """After a filter changes: the search again, else the selected cell again, else nothing to redo."""
+        """After a filter changes: the search again, else the selected cell again, else the map redrawn."""
         if query.strip() or other.strip():
             return self.run(query, other, sources, languages, k)
         if cell:
             return (*self.pick(cell, {}, sources, languages), {})
-        return gr.skip(), gr.skip(), gr.skip()
+        return map_value(self.corpus, sources, languages), gr.skip(), gr.skip()
+
+    def clear(self, sources: Sequence[str], languages: Sequence[str]) -> tuple[str, str, Scores, None, str, str]:
+        """The plain map under the filters: no search, no selection, empty search boxes."""
+        return map_value(self.corpus, sources, languages), HINT, {}, None, "", ""
 
 
 def _about(corpus: Corpus) -> str:
@@ -238,6 +269,7 @@ def blocks(explorer: Explorer) -> gr.Blocks:
                 elem_id="gx-other",
                 scale=2,
             )
+            clear = gr.Button("Clear", elem_id="gx-clear", scale=0, variant="secondary")
         with gr.Row(elem_id="gx-chips"):
             gr.HTML('<span class="gx-try">Try</span>', elem_classes="gx-try-box")
             chips = [gr.Button(text, size="sm", elem_classes="gx-chip") for text in EXAMPLES]
@@ -249,13 +281,12 @@ def blocks(explorer: Explorer) -> gr.Blocks:
                 html_template=MAP,
                 js_on_load=ASSETS.joinpath("map.js").read_text(),
                 head=LIBRARIES,
-                cells=corpus.map_cells(),  # ZeroGPU breaks gr.HTML server functions, so the cells ride along
-                names={code: views.language_name(code) for code in corpus.cells["language"].unique()},
+                names={code: views.language_name(code) for code in corpus.languages[:LEGEND_LANGUAGES]},
                 elem_id="gx-world",
                 scale=3,
             )
             panel = gr.HTML(
-                '<p class="gx-empty">Click a cell, search, or press “Surprise me”.</p>',
+                HINT,
                 elem_id="gx-panel",
                 scale=2,
                 max_height=640,
@@ -279,11 +310,12 @@ def blocks(explorer: Explorer) -> gr.Blocks:
 
         world.pick(pick, [scores, *filters], [world, panel, selected])
 
-        def similar(evt: gr.EventData) -> tuple[str, str]:
-            return explorer.similar(evt.cell)
+        def similar(sources: list[str], languages: list[str], evt: gr.EventData) -> tuple[str, str]:
+            return explorer.similar(evt.cell, sources, languages)
 
-        world.similar(similar, None, [world, panel])
+        world.similar(similar, filters, [world, panel])
         surprise.click(explorer.surprise, filters, [world, panel, scores, selected])
+        clear.click(explorer.clear, filters, [world, panel, scores, selected, query, other])
     return demo
 
 

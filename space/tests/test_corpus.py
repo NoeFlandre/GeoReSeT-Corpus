@@ -60,7 +60,7 @@ def test_the_corpus_knows_its_languages_cells_and_totals(corpus):
     assert corpus.languages == ["fra_Latn", "eng_Latn"]  # most sentences first
     assert corpus.relevant == 160
     assert corpus.manifest["revision"] == "abc123"
-    assert corpus.map_cells() == [
+    assert corpus.layers() == [
         (cell(PARIS), 120, "#ff1000", "fra_Latn", "website"),
         (cell(LYON), 40, "#0000ff", "fra_Latn", "website"),
     ]
