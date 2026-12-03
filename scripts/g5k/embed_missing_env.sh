@@ -3,7 +3,7 @@
 # (READY), and works offline: nothing is installed or downloaded per job. The Hub is written only by the controller.
 set -euo pipefail
 SRC="$HOME/georeset-src"
-Q="$HOME/georeset-embed"
+Q="${SITE_Q:-$HOME/georeset-embed}"  # a site whose home is full keeps its queue, environment and model in /tmp
 VENV="/tmp/georeset-venv-${OAR_JOB_ID:-$$}"  # per job: jobs sharing a node must not unpack over each other
 GEORESET="$VENV/bin/georeset"
 QUEUE="$Q/queue"

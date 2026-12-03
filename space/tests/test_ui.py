@@ -64,7 +64,7 @@ def test_the_page_wires_the_map_search_and_panel(explorer):
     demo = ui.blocks(explorer)
     assert isinstance(demo, gr.Blocks)
     world = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-world")
-    assert world.props["cells"] == explorer.corpus.map_cells()
+    assert json.loads(world.value)["cells"] == [list(row) for row in explorer.corpus.layers()]
     pick = next(d for d in demo.fns.values() if d.name == "pick")
     event = gr.EventData(world, {"cell": cell(LYON)})
     _, panel, chosen = pick.fn({}, [], [], event)
@@ -88,7 +88,12 @@ def test_a_filter_change_redoes_the_search_else_the_selected_cell_else_nothing(e
     world, panel, scores = explorer.refresh(" ", "", cell(PARIS), [], ["eng_Latn"])
     assert "Wheat fields" in panel and "Des vignes" not in panel and scores == {}
     assert json.loads(world)["selected"] == cell(PARIS)
-    assert all(isinstance(out, type(gr.skip())) for out in explorer.refresh("", "", None, [], []))
+    world, panel, scores = explorer.refresh("", "", None, [], [])
+    assert (
+        json.loads(world)["cells"]
+        and isinstance(panel, type(gr.skip()))
+        and isinstance(scores, type(gr.skip()))
+    )
 
 
 def test_two_queries_compare_and_one_searches(explorer):
@@ -103,17 +108,50 @@ def test_two_queries_compare_and_one_searches(explorer):
 
 
 def test_similar_places_glow_and_show_one_sentence_each(explorer):
-    world, panel = explorer.similar(cell(PARIS))
+    world, panel = explorer.similar(cell(PARIS), [], [])
     state = json.loads(world)
     assert state["selected"] == cell(PARIS) and [c for c, _ in state["similar"]] == [cell(LYON)]
     assert "1 place that read alike" in panel and "Le Rhône" in panel
-    assert "too few" in explorer.similar("8a2a1072b59ffff")[1]
+    assert "too few" in explorer.similar("8a2a1072b59ffff", [], [])[1]
 
 
 def test_the_map_gets_every_cell_and_language_name(explorer):
     demo = ui.blocks(explorer)
     world = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-world")
-    assert world.props["names"] == {"fra_Latn": "French"}
+    assert world.props["names"] == {"fra_Latn": "French", "eng_Latn": "English"}
     similar = next(d for d in demo.fns.values() if d.name == "similar")
-    _, panel = similar.fn(gr.EventData(world, {"cell": cell(PARIS)}))
+    _, panel = similar.fn([], [], gr.EventData(world, {"cell": cell(PARIS)}))
     assert "read alike" in panel
+
+
+def test_clear_puts_the_plain_map_back_and_forgets_the_search_and_selection(explorer):
+    explorer.search("rhone", [], [], k=2)
+    world, panel, scores, selected, query, other = explorer.clear([], [])
+    assert json.loads(world) == json.loads(ui.map_value(explorer.corpus))
+    assert json.loads(world)["matches"] == [] and json.loads(world)["selected"] is None
+    assert panel == ui.HINT and scores == {} and selected is None
+    assert (query, other) == ("", "")
+
+
+def test_the_page_has_a_clear_button_that_resets_the_search(explorer):
+    demo = ui.blocks(explorer)
+    assert any(d.name == "clear" for d in demo.fns.values())
+    assert [b.elem_id for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-clear"] == [
+        "gx-clear"
+    ]
+
+
+def test_the_map_state_carries_the_filtered_layers_and_the_pca_label(explorer):
+    state = json.loads(ui.map_value(explorer.corpus, ["wikipedia"], []))
+    assert state["cells"] == [[cell(PARIS), 40, "#c80000", "eng_Latn", "wikipedia"]]
+    assert state["pca_scope"] == "source:wikipedia" and state["pca_label"] == "Wikipedia"
+    french = json.loads(ui.map_value(explorer.corpus, [], ["fra_Latn"]))
+    assert french["pca_scope"] == "language:fra_Latn" and french["pca_label"] == "French"
+    everything = json.loads(ui.map_value(explorer.corpus))
+    assert everything["pca_scope"] == "all" and everything["pca_label"] == "all sentences"
+
+
+def test_changing_a_filter_redraws_the_map_even_without_a_search(explorer):
+    world, panel, scores = explorer.refresh("", "", None, ["wikipedia"], [])
+    assert [c[0] for c in json.loads(world)["cells"]] == [cell(PARIS)]
+    assert panel is not None and scores is not None

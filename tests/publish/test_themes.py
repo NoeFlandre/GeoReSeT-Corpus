@@ -175,3 +175,20 @@ def test_cell_means_average_each_text_in_its_cell_once(tmp_path):
     assert kept.tolist() == [int(c) for c in near] and display_means.tolist() == [[1.0, 0.0], [0.0, 1.0]]
     assert texts.tolist() == [3, 1]
     assert themes._display(cells, means, 5)[0].size == 0
+
+
+def test_read_vectors_takes_the_text_key_as_id(tmp_path):
+    vector = pa.array([[1.0, 2.0]], type=pa.list_(pa.float16(), 2))
+    pq.write_table(pa.table({"text_en_sha256": ["k"], "vector": vector}), tmp_path / "v.parquet")
+    ids, vectors = themes.read_vectors(tmp_path / "v.parquet")
+    assert ids.name == "id" and ids.to_list() == ["k"] and vectors.tolist() == [[1.0, 2.0]]
+
+
+def test_pairs_leave_out_vectors_without_a_place(tmp_path):
+    vector = pa.array([[1.0], [2.0], [3.0]], type=pa.list_(pa.float16(), 1))
+    pq.write_table(pa.table({"text_sha256": ["a", "b", "c"], "vector": vector}), tmp_path / "v.parquet")
+    pl.DataFrame(
+        {"id": ["a", "c"], "language": ["x", "x"], "lat": [0.0, 0.0], "lon": [0.0, 0.0]}
+    ).write_parquet(tmp_path / "s.parquet")
+    ((rows, vectors),) = themes._pairs([tmp_path / "s.parquet"], [tmp_path / "v.parquet"], [""])
+    assert rows["id"].to_list() == ["a", "c"] and vectors.tolist() == [[1.0], [3.0]]

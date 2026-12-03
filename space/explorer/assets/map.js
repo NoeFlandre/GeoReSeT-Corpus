@@ -1,7 +1,8 @@
 // The world map: a MapLibre dark basemap with deck.gl H3 hexagons on top. Runs as the `js_on_load` of a
-// gr.HTML component (`element`, `props`, `trigger` and `watch` come from Gradio). `props.cells` holds one row
-// per cell, [cell, sentences, PCA colour or null, most frequent language, main source]; `props.names` the
-// languages' names.
+// gr.HTML component (`element`, `props`, `trigger` and `watch` come from Gradio). `props.names` gives the
+// languages with a colour of their own. `props.value` (JSON) carries the cells of the layers the filters keep,
+// one row per cell: [cell, sentences, PCA colour or null, most frequent language, main source]; the PCA
+// label; and the search, selection and comparison.
 //
 // The layer buttons colour the cells by sentence density (log scale, additive blending: dense places glow),
 // by PCA, by language or by source. On top, from `props.value` (JSON): a search's matches, the places that
@@ -36,15 +37,12 @@ map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom
 const overlay = new MapboxOverlay({ interleaved: true, layers: [] });
 map.addControl(overlay);
 
-const cells = props.cells || [];
 const names = props.names || {};
-const sorted = cells.map((d) => d[1]).sort((a, b) => a - b);
-const top = sorted[Math.floor(sorted.length * 0.99)] || 1;
-const tally = {};
-cells.forEach((d) => { tally[d[3]] = (tally[d[3]] || 0) + 1; });
-const languages = Object.keys(tally).sort((a, b) => tally[b] - tally[a]).slice(0, PALETTE.length);
+const languages = Object.keys(names);
 let layer = "density";
 let labels;
+let top = 1;
+let cells = [];
 
 const share = (n) => Math.min(1, Math.log1p(n) / Math.log1p(top));
 const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
@@ -66,6 +64,13 @@ function colour(d) {
 
 function state() {
   try { return JSON.parse(props.value || "{}"); } catch { return {}; }
+}
+
+// The cells of the layers the filters keep, and the colour scale's top (the 99th percentile of their counts).
+function refreshLayers() {
+  cells = state().cells || [];
+  const sorted = cells.map((d) => d[1]).sort((a, b) => a - b);
+  top = sorted[Math.floor(sorted.length * 0.99)] || 1;
 }
 
 function tooltip({ object, layer: shown }) {
@@ -96,6 +101,7 @@ function overlayLayers(id, data, fill, radius) {
 }
 
 function render() {
+  refreshLayers();
   const { matches = [], similar = [], compare = [], selected } = state();
   const busy = matches.length + similar.length + compare.length > 0;
   const most = matches.reduce((m, d) => Math.max(m, d[1]), 1);
@@ -121,7 +127,7 @@ function render() {
     ],
   });
   element.querySelector(".gx-alike").hidden = !selected || compare.length > 0;
-  legend(matches.length > 0, similar.length > 0, compare.length > 0);
+  legend(matches.length > 0, similar.length > 0, compare.length > 0, state().pca_label);
 }
 
 function swatch(colour, text, round) {
@@ -129,10 +135,10 @@ function swatch(colour, text, round) {
     `<span>${text}</span>`;
 }
 
-function legend(matches, similar, compare) {
+function legend(matches, similar, compare, pcaLabel) {
   const parts = {
     density: '<span class="gx-ramp"></span><span>fewer → more sentences about the land</span>',
-    pca: "<span>PCA of each place's mean sentence vector: similar colours, similar sentences</span>",
+    pca: `<span>PCA of each place's mean sentence vector, for ${pcaLabel}: similar colours, similar sentences</span>`,
     language: languages.map((code, i) => swatch(PALETTE[i], names[code] || code)).join("") + swatch(OTHER, "other"),
     source: Object.values(SOURCES).map(([text, colour]) => swatch(colour, text)).join(""),
   };

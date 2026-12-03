@@ -3,7 +3,7 @@
 # READY records the lockfile and model revisions; the other jobs refuse an environment that does not match.
 set -euo pipefail
 source "$(dirname "$0")/env.sh"
-Q="$HOME/georeset-embed"
+Q="${SITE_Q:-$HOME/georeset-embed}"
 VENV=/tmp/georeset-venv
 export UV_PYTHON_PREFERENCE=only-system UV_PROJECT_ENVIRONMENT="$VENV"
 rm -rf "$VENV"
