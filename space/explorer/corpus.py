@@ -145,7 +145,11 @@ class Corpus:
         return at.height > 0
 
     def cell_info(
-        self, cell: str, sources: Sequence[str] = (), languages: Sequence[str] = (), resolution: int | None = None
+        self,
+        cell: str,
+        sources: Sequence[str] = (),
+        languages: Sequence[str] = (),
+        resolution: int | None = None,
     ) -> dict | None:
         """A cell's relevant sentences the filters keep, in total (``relevant``) and per source; ``None``
         when there are none."""
@@ -183,7 +187,8 @@ class Corpus:
         return _filter(hits, sources, languages).head(k)
 
     def per_cell(self, hits: pl.DataFrame, resolution: int | None = None) -> pl.DataFrame:
-        """``cell``, matches ``n`` and ``best`` score per cell of ``hits`` at ``resolution``, most matches first."""
+        """``cell``, matches ``n`` and ``best`` score per cell of ``hits`` at ``resolution``, most matches
+        first."""
         column = self.column(resolution)
         cells = hits.group_by(column).agg(n=pl.len().cast(pl.Int64), best=pl.col("score").max())
         cells = cells.rename({column: "cell"})

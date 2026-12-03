@@ -34,7 +34,9 @@ K = 200  # matches shown by default
 LEGEND_LANGUAGES = 10  # languages with their own colour on the language layer and in its legend
 HINT = '<p class="gx-empty">Click a cell, search, or press “Surprise me”.</p>'
 NOTHING_HERE = '<p class="gx-empty">No sentence here matches these filters.</p>'
-NOT_SIMILAR = '<p class="gx-empty">Places like this are found at the map\'s own detail: pick it to use them.</p>'
+NOT_SIMILAR = (
+    '<p class="gx-empty">Places like this are found at the map\'s own detail: pick it to use them.</p>'
+)
 NO_SURPRISE = (
     '<p class="gx-empty">No place matches these filters, so there is nothing to surprise you with.</p>'
 )
@@ -70,7 +72,7 @@ def map_value(
     compare: list | None = None,
     resolution: int | None = None,
 ) -> str:
-    """The map's state: the cells at ``resolution`` the filters keep, with their PCA; the last search's cells of
+    """The map's state: the cells at ``resolution`` the filters keep, with their PCA; the search's cells of
     matches; the selected cell and whether to fly to it; the places that read like it; and a comparison."""
     resolution = corpus.resolution if resolution is None else resolution
     matches = corpus.per_cell(_hits(corpus, scores), resolution).rows() if scores else []
@@ -116,7 +118,12 @@ class Explorer:
         self.rng = rng or np.random.default_rng()
 
     def search(
-        self, query: str, sources: Sequence[str], languages: Sequence[str], resolution: int | None = None, k: int = K
+        self,
+        query: str,
+        sources: Sequence[str],
+        languages: Sequence[str],
+        resolution: int | None = None,
+        k: int = K,
     ) -> tuple[str, str, Scores]:
         """The map with the matches of ``query``, the matches as cards, and their scores for later clicks."""
         query = query.strip()
@@ -147,7 +154,13 @@ class Explorer:
         return self.search(query or other, sources, languages, resolution, k)
 
     def compare(
-        self, first: str, second: str, sources: Sequence[str], languages: Sequence[str], resolution: int | None = None, k: int = K
+        self,
+        first: str,
+        second: str,
+        sources: Sequence[str],
+        languages: Sequence[str],
+        resolution: int | None = None,
+        k: int = K,
     ) -> tuple[str, str, Scores]:
         """The map coloured by which query each place leans to, and the closest sentences to each.
 
@@ -190,7 +203,8 @@ class Explorer:
         """The map with ``cell`` selected, and its sentences: the last search's matches first."""
         info = self.corpus.cell_info(cell, sources, languages, resolution)
         if info is None:
-            selected = cell if self.corpus.has_cell(cell, resolution) else None  # a real place, filters leave none
+            # A real place that the filters leave with nothing stays selected.
+            selected = cell if self.corpus.has_cell(cell, resolution) else None
             world = map_value(self.corpus, sources, languages, scores, selected, resolution=resolution)
             return world, NOTHING_HERE
         rows = self.corpus.in_cell(cell, sources, languages, resolution)
@@ -220,7 +234,7 @@ class Explorer:
         resolution: int | None = None,
         k: int = K,
     ) -> tuple:
-        """After a filter or the detail changes: the search again, else the selected cell again, else the map."""
+        """After a filter or the detail changes: the search again, else the selected cell, else the map."""
         if query.strip() or other.strip():
             return self.run(query, other, sources, languages, resolution, k)
         if cell:

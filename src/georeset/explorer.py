@@ -88,9 +88,11 @@ def with_resolutions(sentences: pl.DataFrame) -> pl.DataFrame:
     stays ``cell``: the cell each sentence is in, so a coarser cell can list its sentences."""
     for resolution in RESOLUTIONS:
         if resolution != RESOLUTION:
-            cells = _with_cells(sentences, resolution).select("lat", "lon", "cell").unique(["lat", "lon"])
-            sentences = sentences.join(cells, on=["lat", "lon"], how="left", maintain_order="left").rename(
-                {"cell": f"cell_r{resolution}"}
+            cells = _with_cells(sentences, resolution).select(
+                "lat", "lon", pl.col("cell").alias(f"cell_r{resolution}")
+            )
+            sentences = sentences.join(
+                cells.unique(["lat", "lon"]), on=["lat", "lon"], how="left", maintain_order="left"
             )
     return sentences
 

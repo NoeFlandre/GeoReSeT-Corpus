@@ -103,7 +103,7 @@ def data(tmp_path: Path) -> Path:
     pl.DataFrame(
         {
             "resolution": [4, 4, 4, 4, COARSE, COARSE, COARSE, COARSE],
-            "cell": [cell(PARIS), cell(PARIS), cell(PARIS), cell(LYON)] + [coarse[PARIS]] * 3 + [coarse[LYON]],
+            "cell": [cell(PARIS), cell(PARIS), cell(PARIS), cell(LYON), *[coarse[PARIS]] * 3, coarse[LYON]],
             "source": ["website", "osm_description", "wikipedia", "website", "website", "osm_description",
                        "wikipedia", "website"],
             "language": ["fra_Latn", "fra_Latn", "eng_Latn", "fra_Latn", "fra_Latn", "fra_Latn", "eng_Latn",
