@@ -30,10 +30,10 @@ Queue and policy facts, checked live with `oarstat`, `oarnodes` and `usagepolicy
   (for example `grouille`) count a job that crosses 09:00 or 19:00 for its full length.
 - Fair share is OAR's `Karma`, shown in `oarstat -f`.
 
-| Site | Abaca GPU clusters | Free GPUs at audit |
+| Site | Abaca GPU clusters | Free GPUs, 3 Dec 10:45 UTC |
 | --- | --- | --- |
-| Nancy | granite, grele, gruss, grue, graffiti, grat, gratouille, gres | about 270 |
-| Rennes | abacus1, 2, 4, 8, 9, 11, 14, 16, 25, 28, 30 | 5 |
+| Nancy | granite, grele, gruss, grue, graffiti, grat, gratouille, gres | 21 |
+| Rennes | abacus1, 2, 4, 8, 9, 11, 14, 16, 25, 28, 30 | 8 (abacus30) |
 | Sophia | musa, esterel10, 19, 20, 27, 28, 29, 41 | 0 |
 | Grenoble | vercors16, vercors17 | 0 |
 
