@@ -33,7 +33,13 @@ OARNODES = "\n".join(
         node(jobs="7116602", **GRANITE),
         node(state="Dead", **GRANITE),
         node(cluster="graphique", gpu_model="GTX 980", gpu_mem="4096", nodeset="x"),
-        node(cluster="gres", gpu_model="L40S", gpu_mem="46068", nodeset="gres", drain="YES"),
+        node(
+            cluster="gres",
+            gpu_model="L40S",
+            gpu_mem="46068",
+            nodeset="gres",
+            drain="YES",
+        ),
         node(cluster="gros", gpu_model="", gpu_mem="", nodeset="gros"),
     ]
 )
@@ -94,13 +100,13 @@ def test_oarsub_line_submits_one_gpu_job_to_the_abaca_queue() -> None:
 def test_submit_returns_the_job_id_and_fails_without_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    def accepted(_args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+    def accepted(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         return completed(stdout="OAR_JOB_ID=7120001\n")
 
     monkeypatch.setattr(abaca.subprocess, "run", accepted)
     assert abaca.submit("nancy", "oarsub ...") == 7120001
 
-    def refused(_args: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+    def refused(*_args: object, **_kwargs: object) -> subprocess.CompletedProcess[str]:
         return completed(stderr="refused")
 
     monkeypatch.setattr(abaca.subprocess, "run", refused)
@@ -166,7 +172,7 @@ def test_shard_ranges_cover_every_item_once_and_never_leave_a_shard_empty() -> N
         [4, 5, 6],
         [7, 8, 9],
     ]
-    assert abaca.shard_ranges(2, 5) == [range(0, 1), range(1, 2)]
+    assert abaca.shard_ranges(2, 5) == [range(1), range(1, 2)]
     assert abaca.shard_ranges(0, 3) == []
 
 
@@ -205,7 +211,7 @@ def test_gather_pulls_each_site_into_the_destination_frontend(
         ("sophia", abaca.gather_line("nancy", "out/run", "out/all")),
         ("sophia", abaca.gather_line("rennes", "out/run", "out/all")),
     ]
-    assert "rsync -a --partial nancy:out/run/ out/all/" in calls[0][1]
+    assert "rsync -a --partial --checksum nancy:out/run/ out/all/" in calls[0][1]
 
 
 def test_gather_raises_when_a_site_cannot_be_pulled(
