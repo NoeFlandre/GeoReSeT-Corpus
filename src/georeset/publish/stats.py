@@ -36,25 +36,43 @@ def _distincts(data: pl.LazyFrame, by: str) -> pl.DataFrame:
     return out
 
 
+def _shares(data: pl.LazyFrame) -> dict[str, pl.Expr]:
+    """The per-sentence flags ``by_source`` averages: ``landuse``, then the Gemma round's when present."""
+    shares = {"landuse": pl.col("landuse")}
+    if "gemma" in data.collect_schema().names():
+        gemma = pl.col("gemma")
+        shares |= {
+            "gemma": (gemma == "yes").fill_null(False),
+            "gemma_failed": ~gemma.is_in(["yes", "no"]).fill_null(False),
+        }
+    return shares
+
+
 def by_source(data: pl.LazyFrame) -> pl.DataFrame:
     """Per-source totals, largest first, plus a ``total`` row.
 
-    Additive totals come from the per-source rows; grouping by a literal does not stream.
+    Shares of the sentences: ``landuse``, and with a ``gemma`` decision column, ``gemma`` (``yes``) and
+    ``gemma_failed`` (no usable answer). Additive totals come from the per-source rows; grouping by a literal
+    does not stream.
     """
+    shares = _shares(data)
+    columns = [*COLUMNS, *list(shares)[1:]]
     counts = _collect(
         data.group_by("source").agg(
-            sentences=pl.len().cast(pl.Int64), words=_WORDS, landuse=pl.col("landuse").mean()
+            sentences=pl.len().cast(pl.Int64),
+            words=_WORDS,
+            **{name: share.mean() for name, share in shares.items()},
         )
     )
-    per_source = counts.join(_distincts(data, "source"), on="source").select(COLUMNS)
+    per_source = counts.join(_distincts(data, "source"), on="source").select(columns)
     total = counts.select(
         source=pl.lit("total"),
         sentences=pl.col("sentences").sum(),
         words=pl.col("words").sum(),
-        landuse=(pl.col("landuse") * pl.col("sentences")).sum() / pl.col("sentences").sum(),
+        **{name: (pl.col(name) * pl.col("sentences")).sum() / pl.col("sentences").sum() for name in shares},
     ).join(_distincts(data.with_columns(source=pl.lit("total")), "source"), on="source")
     return pl.concat(
-        [per_source.sort("sentences", "source", descending=[True, False]), total.select(COLUMNS)]
+        [per_source.sort("sentences", "source", descending=[True, False]), total.select(columns)]
     )
 
 

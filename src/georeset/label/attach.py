@@ -27,12 +27,19 @@ def vectors(name: str) -> str:
     return f"labels/{CURRENT}/{name}"
 
 
+def _decisions(release: Path, round_name: str) -> pl.LazyFrame:
+    return pl.scan_parquet(release / "labels" / round_name / "decisions.parquet")
+
+
 def corpus(release: Path) -> pl.LazyFrame:
-    """The rows (``data/``) of the release downloaded in ``release``, with a boolean ``landuse``."""
+    """The rows (``data/``) of the release downloaded in ``release``, with a boolean ``landuse``.
+
+    With the Gemma round in the release, ``gemma`` holds its decision: ``yes``, ``no``, or null if it failed.
+    """
     data = pl.scan_parquet(release / "data" / "*" / "*" / "*.parquet")
-    if "landuse" in data.collect_schema().names():
-        return data
-    decisions = pl.scan_parquet(release / "labels" / CURRENT / "decisions.parquet").select(
-        "id", landuse=pl.col("decision") == "yes"
-    )
-    return data.join(decisions, on="id", how="left")
+    if "landuse" not in data.collect_schema().names():
+        landuse = _decisions(release, CURRENT).select("id", landuse=pl.col("decision") == "yes")
+        data = data.join(landuse, on="id", how="left")
+    if (release / "labels" / GEMMA / "decisions.parquet").is_file():
+        data = data.join(_decisions(release, GEMMA).select("id", gemma="decision"), on="id", how="left")
+    return data

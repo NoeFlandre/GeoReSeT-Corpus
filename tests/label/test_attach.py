@@ -36,3 +36,18 @@ def test_corpus_takes_landuse_from_the_round_decision_when_the_release_has_no_co
 def test_rounds_are_named_from_their_model_slug_and_the_prompt_hash():
     assert attach.CURRENT == "lfm25-dspark-p2fb4856"
     assert attach.GEMMA == "gemma4-e4b-p2fb4856"
+
+
+def test_corpus_adds_the_gemma_decision_when_the_release_has_that_round(tmp_path):
+    out = _data(_round_folder(tmp_path), pl.DataFrame({"id": ["a", "b"]}))
+    gemma = out / "labels" / attach.GEMMA
+    gemma.mkdir()
+    pl.DataFrame({"id": ["a", "b"], "decision": [None, "yes"]}).write_parquet(gemma / "decisions.parquet")
+    joined = attach.corpus(out).sort("id").collect()
+    assert joined["gemma"].to_list() == [None, "yes"]
+    assert joined["landuse"].to_list() == [True, False]
+
+
+def test_corpus_has_no_gemma_column_without_that_round(tmp_path):
+    out = _data(_round_folder(tmp_path), pl.DataFrame({"id": ["a"]}))
+    assert "gemma" not in attach.corpus(out).collect_schema().names()

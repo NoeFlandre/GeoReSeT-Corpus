@@ -201,6 +201,8 @@ def _total(ctx: Context) -> dict:
 
 
 TITLE = "GeoReSeT Corpus"
+# The Gemma round's columns of the source table, when the release has that round.
+GEMMA_SHARES: dict[str, Column] = {"gemma": ("Gemma share", pct), "gemma_failed": ("Gemma no answer", pct)}
 LICENSES = ("odbl", "cc-by-sa-4.0", "other")
 TAGS = ("openstreetmap", "land-use", "land-cover", "geospatial", "multilingual")
 EUNIS_DIR = "polygons/eunis"
@@ -502,8 +504,9 @@ def render(ctx: Context) -> str:
                 "polygons": ("Polygons", fmt),
                 "languages": ("Languages", fmt),
                 "regions": ("Regions", fmt),
-                "landuse": ("`landuse` share", pct),
-            },
+                "landuse": ("`landuse` share (LFM2.5)", pct),
+            }
+            | (GEMMA_SHARES if "gemma" in ctx.by_source.columns else {}),
         ),
         continents=table(
             ctx.continents,
