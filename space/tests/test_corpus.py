@@ -1,6 +1,6 @@
 import numpy as np
 import pytest
-from conftest import LYON, PARIS, cell, vector
+from conftest import COARSE, LYON, PARIS, cell, cell_at, vector
 
 from explorer.corpus import Corpus
 
@@ -113,3 +113,10 @@ def test_the_pca_follows_the_sources_or_one_language_and_is_off_otherwise(corpus
     paris_wiki = {row[0]: row[2] for row in corpus.layers(["wikipedia"], [])}
     assert paris_wiki[cell(PARIS)] == "#c80000"
     assert {row[2] for row in corpus.layers(["website"], ["fra_Latn"])} == {None}
+
+
+def test_layers_at_a_coarser_resolution_count_its_own_cells(corpus):
+    layers = corpus.layers([], [], COARSE)
+    assert sum(row[1] for row in layers) == 160
+    assert {row[0] for row in layers} == {cell_at(PARIS, COARSE), cell_at(LYON, COARSE)}
+    assert {row[2] for row in layers} == {None}  # the PCA is at the map's resolution only

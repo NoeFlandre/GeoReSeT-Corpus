@@ -42,6 +42,9 @@ class Corpus:
         counts = self.sentences.group_by("language").len().sort(["len", "language"], descending=[True, False])
         self.languages: list[str] = counts["language"].to_list()
         self.relevant = int(self.cells["relevant"].sum())
+        self.resolution = int(self.manifest["resolution"])  # the resolution of the map's own cells
+        self.resolutions: list[int] = list(self.manifest["resolutions"])
+        self.areas: dict[str, str] = self.manifest["areas"]  # the mean area of a cell, km², per resolution
         self.places = pl.read_parquet(folder / "places.parquet").with_row_index("at")
         self.alike = np.load(folder / "places.npy").astype(np.float32)
         self.breakdown = pl.read_parquet(folder / "breakdown.parquet")
@@ -66,10 +69,13 @@ class Corpus:
             return None
         return scope if scope in self.scopes else None
 
-    def layers(self, sources: Sequence[str] = (), languages: Sequence[str] = ()) -> list[tuple]:
+    def layers(
+        self, sources: Sequence[str] = (), languages: Sequence[str] = (), resolution: int | None = None
+    ) -> list[tuple]:
         """The map's layers for the sentences the filters keep, one row per cell: ``(cell, relevant
         sentences, PCA colour or None, most frequent language, source with the most sentences)``."""
-        rows = _filter(self.breakdown, sources, languages)
+        resolution = self.resolution if resolution is None else resolution
+        rows = _filter(self.breakdown.filter(pl.col("resolution") == resolution), sources, languages)
         totals = rows.group_by("cell").agg(relevant=pl.col("relevant").sum())
         top = {
             name: rows.group_by("cell", name)
@@ -79,9 +85,8 @@ class Corpus:
             .select("cell", name)
             for name in ("language", "source")
         }
-        colours = self.colours.filter(pl.col("scope") == (self.pca_scope(sources, languages) or "")).select(
-            "cell", "pca"
-        )
+        scope = self.pca_scope(sources, languages) if resolution == self.resolution else None
+        colours = self.colours.filter(pl.col("scope") == (scope or "")).select("cell", "pca")
         out = totals.join(top["language"], on="cell").join(top["source"], on="cell")
         return (
             out.join(colours, on="cell", how="left")
@@ -128,14 +133,29 @@ class Corpus:
         lean = both.with_columns(lean=pl.col("first") - pl.col("second"))
         return lean.sort(["lean", "cell"], descending=[True, False])
 
-    def has_cell(self, cell: str) -> bool:
-        """Whether ``cell`` holds any relevant sentence of the release."""
-        return self.cells.filter(pl.col("cell") == cell).height > 0
+    def column(self, resolution: int | None = None) -> str:
+        """The column of the sample's cells at ``resolution`` (the map's own is ``cell``)."""
+        resolution = self.resolution if resolution is None else resolution
+        return "cell" if resolution == self.resolution else f"cell_r{resolution}"
 
-    def cell_info(self, cell: str, sources: Sequence[str] = (), languages: Sequence[str] = ()) -> dict | None:
+    def has_cell(self, cell: str, resolution: int | None = None) -> bool:
+        """Whether ``cell`` holds any relevant sentence of the release at ``resolution``."""
+        resolution = self.resolution if resolution is None else resolution
+        at = self.breakdown.filter((pl.col("resolution") == resolution) & (pl.col("cell") == cell))
+        return at.height > 0
+
+    def cell_info(
+        self,
+        cell: str,
+        sources: Sequence[str] = (),
+        languages: Sequence[str] = (),
+        resolution: int | None = None,
+    ) -> dict | None:
         """A cell's relevant sentences the filters keep, in total (``relevant``) and per source; ``None``
         when there are none."""
-        rows = _filter(self.breakdown.filter(pl.col("cell") == cell), sources, languages)
+        resolution = self.resolution if resolution is None else resolution
+        at = self.breakdown.filter((pl.col("resolution") == resolution) & (pl.col("cell") == cell))
+        rows = _filter(at, sources, languages)
         if rows.height == 0:
             return None
         info = {"relevant": int(rows["relevant"].sum())}
@@ -143,10 +163,14 @@ class Corpus:
         return info
 
     def in_cell(
-        self, cell: str, sources: Sequence[str] | None = None, languages: Sequence[str] | None = None
+        self,
+        cell: str,
+        sources: Sequence[str] | None = None,
+        languages: Sequence[str] | None = None,
+        resolution: int | None = None,
     ) -> pl.DataFrame:
-        """The sampled sentences of ``cell``, in sample order."""
-        return _filter(self.sentences.filter(pl.col("cell") == cell), sources, languages)
+        """The sampled sentences inside ``cell`` at ``resolution``, in sample order."""
+        return _filter(self.sentences.filter(pl.col(self.column(resolution)) == cell), sources, languages)
 
     def search(
         self,
@@ -162,18 +186,25 @@ class Corpus:
         hits = self.sentences.join(best, on="row").sort(["score", "row"], descending=[True, False])
         return _filter(hits, sources, languages).head(k)
 
-    @staticmethod
-    def per_cell(hits: pl.DataFrame) -> pl.DataFrame:
-        """``cell``, matches ``n`` and ``best`` score per cell of ``hits``, most matches first."""
-        cells = hits.group_by("cell").agg(n=pl.len().cast(pl.Int64), best=pl.col("score").max())
+    def per_cell(self, hits: pl.DataFrame, resolution: int | None = None) -> pl.DataFrame:
+        """``cell``, matches ``n`` and ``best`` score per cell of ``hits`` at ``resolution``, most matches
+        first."""
+        column = self.column(resolution)
+        cells = hits.group_by(column).agg(n=pl.len().cast(pl.Int64), best=pl.col("score").max())
+        cells = cells.rename({column: "cell"})
         return cells.sort(["n", "best"], descending=True)
 
     def surprise(
-        self, rng: np.random.Generator, sources: Sequence[str] = (), languages: Sequence[str] = ()
+        self,
+        rng: np.random.Generator,
+        sources: Sequence[str] = (),
+        languages: Sequence[str] = (),
+        resolution: int | None = None,
     ) -> str | None:
         """A random cell with a sampled sentence the filters keep, every such cell as likely; ``None`` when
         there is none."""
-        cells = _filter(self.sentences, sources, languages)["cell"].unique().sort()
+        column = self.column(resolution)
+        cells = _filter(self.sentences, sources, languages)[column].unique().sort()
         if cells.len() == 0:
             return None
         return str(cells[int(rng.integers(cells.len()))])

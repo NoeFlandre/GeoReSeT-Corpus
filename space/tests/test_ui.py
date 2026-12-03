@@ -3,7 +3,7 @@ import json
 import gradio as gr
 import numpy as np
 import pytest
-from conftest import LYON, PARIS, cell, vector
+from conftest import COARSE, LYON, PARIS, cell, cell_at, vector
 
 from explorer import ui
 from explorer.corpus import Corpus
@@ -67,7 +67,7 @@ def test_the_page_wires_the_map_search_and_panel(explorer):
     assert json.loads(world.value)["cells"] == [list(row) for row in explorer.corpus.layers()]
     pick = next(d for d in demo.fns.values() if d.name == "pick")
     event = gr.EventData(world, {"cell": cell(LYON)})
-    _, panel, chosen = pick.fn({}, [], [], event)
+    _, panel, chosen = pick.fn({}, [], [], None, event)
     assert "Le Rhône" in panel and chosen == cell(LYON)
     chip = next(d for d in demo.fns.values() if d.name == "<lambda>")
     assert chip.fn() in ui.EXAMPLES
@@ -83,7 +83,7 @@ def test_launch_serves_the_page_dark_with_its_theme_and_style(explorer, monkeypa
 
 
 def test_a_filter_change_redoes_the_search_else_the_selected_cell_else_nothing(explorer):
-    world, panel, _ = explorer.refresh("rhone", "", cell(PARIS), ["website"], [], 10)
+    world, panel, _ = explorer.refresh("rhone", "", cell(PARIS), ["website"], [], k=10)
     assert "Le Rhône" in panel and "Wheat" not in panel and json.loads(world)["matches"]
     world, panel, scores = explorer.refresh(" ", "", cell(PARIS), [], ["eng_Latn"])
     assert "Wheat fields" in panel and "Des vignes" not in panel and scores == {}
@@ -120,7 +120,7 @@ def test_the_map_gets_every_cell_and_language_name(explorer):
     world = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-world")
     assert world.props["names"] == {"fra_Latn": "French", "eng_Latn": "English"}
     similar = next(d for d in demo.fns.values() if d.name == "similar")
-    _, panel = similar.fn([], [], gr.EventData(world, {"cell": cell(PARIS)}))
+    _, panel = similar.fn([], [], None, gr.EventData(world, {"cell": cell(PARIS)}))
     assert "read alike" in panel
 
 
@@ -196,3 +196,20 @@ def test_surprise_with_no_place_in_the_filters_says_so(explorer):
     world, panel, scores, chosen = explorer.surprise([], ["rus_Cyrl"])
     assert "nothing to surprise you with" in panel and chosen is None and scores == {}
     assert json.loads(world)["selected"] is None
+
+
+def test_the_map_names_its_resolution_and_counts_at_it(explorer):
+    state = json.loads(ui.map_value(explorer.corpus, resolution=COARSE))
+    assert state["resolution"] == COARSE and sum(c[1] for c in state["cells"]) == 160
+    assert json.loads(ui.map_value(explorer.corpus))["resolution"] == 4
+
+
+def test_a_coarse_cell_lists_the_sentences_inside_it(explorer):
+    world, panel = explorer.pick(cell_at(PARIS, COARSE), {}, [], [], resolution=COARSE)
+    assert "Des vignes en terrasses" in panel and json.loads(world)["resolution"] == COARSE
+
+
+def test_places_like_this_wait_for_the_maps_own_detail(explorer):
+    world, panel = explorer.similar(cell(PARIS), [], [], COARSE)
+    assert "map&#x27;s own detail" in panel or "map's own detail" in panel
+    assert json.loads(world)["resolution"] == COARSE
