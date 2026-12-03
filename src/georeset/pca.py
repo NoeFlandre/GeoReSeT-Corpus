@@ -33,11 +33,12 @@ KEPT_ON_PR = ("assets", "README.md")  # the others are the release's, unchanged
 PLACE = ("language", "lat", "lon")
 
 
-def originals(data: pl.LazyFrame) -> pl.LazyFrame:
-    """The relevant sentences, one row per distinct text: its ``text_sha256`` as ``id``, and its place."""
-    rows = data.filter(pl.col("landuse")).select("id", "text_sha256", *PLACE)
-    first = rows.sort("id").unique("text_sha256", keep="first", maintain_order=True)
-    return first.select(pl.col("text_sha256").alias("id"), *PLACE)
+def originals(data: pl.LazyFrame) -> pl.DataFrame:
+    """The relevant sentences, one row per distinct text: the SHA-256 of its text as ``id``, and its place."""
+    rows = data.filter(pl.col("landuse")).select("id", "text", *PLACE).collect(engine="streaming")
+    first = rows.sort("id").unique("text", keep="first", maintain_order=True)
+    keys = pl.Series("id", [sha256_text(text) for text in first["text"].to_list()], dtype=pl.String)
+    return first.select(keys, *PLACE)
 
 
 def translations(data: pl.LazyFrame) -> pl.DataFrame:
@@ -81,7 +82,7 @@ def pools(
 
 def sentence_shards(data: pl.LazyFrame, vectors: Path, scratch: Path) -> tuple[list[Path], list[Path]]:
     """The relevant sentences lined up with ``embeddings``, then the translations with ``embeddings_en``."""
-    places = originals(data).collect(engine="streaming")
+    places = originals(data)
     landuse = aligned(places, sorted((vectors / "embeddings").glob("train-*.parquet")), scratch / "landuse")
     english = sorted((vectors / "embeddings_en").glob("train-*.parquet"))
     return landuse, aligned(translations(data), english, scratch / "translated")

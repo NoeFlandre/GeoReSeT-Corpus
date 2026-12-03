@@ -373,7 +373,9 @@ def test_embed_missing_commands_call_their_functions(monkeypatch):
         embed_missing, "work", lambda q, job, m, minutes: calls.append(("work", job, minutes)) or 4
     )
     monkeypatch.setattr(embed_missing, "read_plan", lambda q: {"pr": 3})
-    monkeypatch.setattr(embed_missing, "commit", lambda q, api, pr: calls.append(("commit", pr)) or 5)
+    monkeypatch.setattr(
+        embed_missing, "commit", lambda q, api, pr, limit: calls.append(("commit", pr, limit)) or 5
+    )
     monkeypatch.setattr(embed_missing, "pr_remote", lambda q: SimpleNamespace(ref="refs/pr/3"))
     monkeypatch.setattr(embed_missing, "check", lambda q, r: [] if r.ref == "refs/pr/3" else ["bad"])
     monkeypatch.setattr(embed_missing, "finalize", lambda q: calls.append(("finalize", q.root)))
@@ -387,7 +389,9 @@ def test_embed_missing_commands_call_their_functions(monkeypatch):
     )
     work = runner.invoke(cli.app, ["embed-missing-work", "--queue", "q", "--job", "7", "--minutes", "2"])
     assert work.output == "4 items embedded\n"
-    assert runner.invoke(cli.app, ["embed-missing-commit", "--queue", "q"]).output == "5 files committed\n"
+    commit = runner.invoke(cli.app, ["embed-missing-commit", "--queue", "q", "--limit", "400"])
+    assert commit.output == "5 files committed\n"
+    assert ("commit", 3, 400) in calls
     requeue = runner.invoke(cli.app, ["embed-missing-requeue", "--queue", "q", "--alive", "7,8"])
     assert requeue.output == "2 items requeued\n"
     assert runner.invoke(cli.app, ["embed-missing-check", "--queue", "q"]).output == "check ok\n"
@@ -395,7 +399,7 @@ def test_embed_missing_commands_call_their_functions(monkeypatch):
     assert calls == [
         ("plan", Path("q"), "v2.3"),
         ("work", "7", 2.0),
-        ("commit", 3),
+        ("commit", 3, 400),
         ("requeue", {"7", "8"}),
         ("finalize", Path("q")),
     ]
