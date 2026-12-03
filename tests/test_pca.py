@@ -35,7 +35,7 @@ def _data():
     return pl.LazyFrame(
         {
             "id": ["b", "a", "c", "d", "e"],
-            "text_sha256": ["h1", "h1", "h2", "h3", "h4"],
+            "text": ["x", "x", "y", "z", "w"],
             "language": ["fra_Latn", "fra_Latn", "eng_Latn", "fra_Latn", "deu_Latn"],
             "lat": [2.0, 1.0, 3.0, 4.0, 5.0],
             "lon": [0.0, 0.0, 0.0, 0.0, 0.0],
@@ -48,10 +48,10 @@ def _data():
 
 
 def test_originals_place_each_relevant_text_once_by_its_smallest_id():
-    assert pca.originals(_data()).collect().rows() == [
-        ("h1", "fra_Latn", 1.0, 0.0),
-        ("h2", "eng_Latn", 3.0, 0.0),
-        ("h4", "deu_Latn", 5.0, 0.0),
+    assert pca.originals(_data()).rows() == [
+        (sha256_text("x"), "fra_Latn", 1.0, 0.0),
+        (sha256_text("y"), "eng_Latn", 3.0, 0.0),
+        (sha256_text("w"), "deu_Latn", 5.0, 0.0),
     ]
 
 
@@ -63,17 +63,16 @@ def test_translations_keep_the_passing_ones_keyed_by_the_hash_of_text_en():
 def test_aligned_lines_the_places_up_with_each_vectors_file(tmp_path):
     folder = tmp_path / "embeddings"
     folder.mkdir()
-    pl.DataFrame({"text_sha256": ["h3", "h2", "h1"], "vector": [[0.0]] * 3}).write_parquet(
-        folder / "train-0.parquet"
-    )
-    places = pca.originals(_data()).collect()
+    keys = [sha256_text("y"), sha256_text("q"), sha256_text("x")]
+    pl.DataFrame({"text_sha256": keys, "vector": [[0.0]] * 3}).write_parquet(folder / "train-0.parquet")
+    places = pca.originals(_data())
     (shard,) = pca.aligned(places, [folder / "train-0.parquet"], tmp_path / "out")
-    assert pl.read_parquet(shard)["id"].to_list() == ["h2", "h1"]
+    assert pl.read_parquet(shard)["id"].to_list() == [sha256_text("y"), sha256_text("x")]
 
 
 def test_sentence_shards_line_up_both_folders(tmp_path):
     for folder, key, keys in (
-        ("embeddings", "text_sha256", ["h1"]),
+        ("embeddings", "text_sha256", [sha256_text("x")]),
         ("embeddings_en", "text_en_sha256", [sha256_text("x en")]),
     ):
         (tmp_path / "v" / folder).mkdir(parents=True)
