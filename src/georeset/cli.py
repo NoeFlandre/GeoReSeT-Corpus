@@ -331,6 +331,9 @@ def label_remove(bucket: LabelBucket) -> None:
     labelling.remove(Bucket(bucket))
 
 
+_EXPLORER_PATTERNS = ["data/*", "embeddings/*", "embeddings_en/*", f"labels/{attach.CURRENT}/decisions.parquet"]
+
+
 @app.command("explorer-build")
 def explorer_build(
     release: Annotated[str, typer.Option(help="Tag of the corpus release to explore.")] = "v2.3",
@@ -340,9 +343,31 @@ def explorer_build(
 ) -> None:
     """Download a release and write the explorer Space's data: cells, sample, index, manifest (CPU job)."""
     revision = hub.revision_of(REPO_ID, release)
-    patterns = ["data/*", "embeddings/*", "embeddings_en/*", f"labels/{attach.CURRENT}/decisions.parquet"]
-    hub.snapshot(REPO_ID, revision, scratch, patterns)
+    hub.snapshot(REPO_ID, revision, scratch, _EXPLORER_PATTERNS)
     typer.echo(json.dumps(explorer.build(scratch, out, revision, target), indent=1))
+
+
+@app.command("explorer-scoped")
+def explorer_scoped(
+    release: Annotated[str, typer.Option(help="Tag of the corpus release.")] = "v2.3",
+    part: Annotated[int, typer.Option(help="This part, from 0.")] = 0,
+    parts: Annotated[int, typer.Option(help="How many parts in all.")] = 1,
+    scratch: Scratch = Path("/tmp/georeset-explorer"),
+    out: Out = Path("/tmp/georeset-explorer-parts"),
+) -> None:
+    """Compute one part of the per-source and per-language PCA colours (CPU job; parts run in parallel)."""
+    revision = hub.revision_of(REPO_ID, release)
+    hub.snapshot(REPO_ID, revision, scratch, _EXPLORER_PATTERNS)
+    typer.echo(explorer.write_scoped_part(scratch, out, part, parts))
+
+
+@app.command("explorer-merge")
+def explorer_merge(
+    folder: Annotated[Path, typer.Option(help="The parts written by explorer-scoped.")],
+    out: Out = Path("/tmp/georeset-explorer-out"),
+) -> None:
+    """Join the parts of the per-source and per-language PCA colours into the explorer's data."""
+    typer.echo(explorer.merge_scoped(folder, out))
 
 
 @app.command("explorer-publish")
