@@ -92,14 +92,12 @@ def cell_column(resolution: int) -> str:
 def with_resolutions(sentences: pl.DataFrame) -> pl.DataFrame:
     """``sentences`` with a ``cell_r<resolution>`` column for each of ``RESOLUTIONS`` but the map's own, which
     stays ``cell``: the cell each sentence is in, so a coarser cell can list its sentences."""
+    places = sentences.select("lat", "lon").unique()
     for resolution in RESOLUTIONS:
         if resolution != RESOLUTION:
-            cells = _with_cells(sentences, resolution).select(
-                "lat", "lon", pl.col("cell").alias(f"cell_r{resolution}")
-            )
-            sentences = sentences.join(
-                cells.unique(["lat", "lon"]), on=["lat", "lon"], how="left", maintain_order="left"
-            )
+            cells = [h3.latlng_to_cell(lat, lon, resolution) for lat, lon in places.iter_rows()]
+            lookup = places.with_columns(pl.Series(f"cell_r{resolution}", cells, dtype=pl.String))
+            sentences = sentences.join(lookup, on=["lat", "lon"], how="left", maintain_order="left")
     return sentences
 
 
