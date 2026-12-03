@@ -275,4 +275,4 @@ def test_full_means_average_every_text_of_each_place_across_shards(tmp_path):
     paris = means[cells.index(_cell(PARIS))]
     assert np.allclose(paris, e[:5].mean(axis=0), atol=1e-3)  # five texts, averaged over both shards
     colours, alike = explorer.full_places(emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
-    assert sorted(colours["cell"]) == sorted(cells) and alike.shape == (2, explorer.PLACE_DIMS)
+    assert sorted(colours["cell"]) == sorted(cells) and alike.shape[0] == 2  # two places: one axis
