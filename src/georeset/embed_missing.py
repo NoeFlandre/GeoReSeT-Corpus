@@ -77,6 +77,7 @@ class HubRemote:
         self.ref = ref  # a tag, a commit, or refs/pr/<n>
         self.cache = cache
         self._listing: list[str] | None = None  # one listing for the whole run
+        self._local_paths: dict[str, Path] = {}  # each file once
 
     def files(self, folder: str) -> list[str]:
         if self._listing is None:
@@ -86,15 +87,18 @@ class HubRemote:
     def _local(self, path: str) -> Path:
         """``path`` of the revision, downloaded on first use (retried on the Hub's 429 answers)."""
 
-        def load() -> Path:
-            time.sleep(HUB_PAUSE_S)
-            return Path(
-                hf_hub_download(
-                    REPO, path, repo_type="dataset", revision=self.ref, cache_dir=str(self.cache)
-                )
-            )
+        if path not in self._local_paths:
 
-        return retry(load)
+            def load() -> Path:
+                time.sleep(HUB_PAUSE_S)  # at most two downloads a second per process
+                return Path(
+                    hf_hub_download(
+                        REPO, path, repo_type="dataset", revision=self.ref, cache_dir=str(self.cache)
+                    )
+                )
+
+            self._local_paths[path] = retry(load)
+        return self._local_paths[path]
 
     def read(self, path: str, columns: list[str], rows: int | None = None) -> pa.Table:
         """``columns`` of ``path``, or its first ``rows`` rows."""
