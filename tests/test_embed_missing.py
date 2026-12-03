@@ -191,7 +191,9 @@ def test_hub_remote_downloads_each_file_once_then_reads_it_locally(dataset, api,
     assert remote.read("embeddings/train-0.parquet", ["text_sha256"]).column_names == ["text_sha256"]
     assert remote.read("embeddings/train-0.parquet", ["text_sha256"], rows=1).num_rows == 1
     assert remote.schema("embeddings/train-0.parquet").field("vector").type == pa.list_(pa.float16(), 1024)
-    assert downloads == [(embed_missing.REPO, "embeddings/train-0.parquet", "refs/pr/7", str(tmp_path / "cache"))]
+    assert downloads == [
+        (embed_missing.REPO, "embeddings/train-0.parquet", "refs/pr/7", str(tmp_path / "cache"))
+    ]
     assert embed_missing.HubRemote("v2.3").open_pull_request("title") == 9
     assert api.pull_requests == ["title"]
 
