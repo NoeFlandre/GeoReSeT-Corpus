@@ -128,12 +128,11 @@ def test_parts():
     assert card.parts("<!-- a -->\nx\n\n<!-- b -->\n y\n") == {"a": "x\n", "b": " y"}
 
 
-def test_pinned_and_km():
+def test_pinned():
     assert (
         card.pinned("me/x", "abcdef0123")
         == "[`me/x` @ `abcdef0`](https://huggingface.co/datasets/me/x/tree/abcdef0123)"
     )
-    assert card.km(1000) == "1,000 km"
 
 
 def test_example_language_prefers_french_else_first():
@@ -180,7 +179,6 @@ _LANDUSE = card.Corpus(
     what="relevant sentences",
     unit="sentences",
     selection="distinct sentences",
-    shards=2,
     min_texts=50,
     placement="at its location",
 )
@@ -333,7 +331,7 @@ def test_extras_template_has_every_part():
 
 
 def _themes_on(folder):
-    corpus = card.Corpus("x", "s", folder, "w", "u", "sel", 1, 1, "p")
+    corpus = card.Corpus("x", "s", folder, "w", "u", "sel", 1, "p")
     return card.Themes(corpus, "m", "p", 1, 1, [])
 
 

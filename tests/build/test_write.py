@@ -3,7 +3,11 @@ import json
 import polars as pl
 import pyarrow.parquet as pq
 
-from georeset.build.write import write_shards
+from georeset.build.write import write_stream
+
+
+def write_shards(df: pl.DataFrame, out, **options):
+    return write_stream([df], df.height, out, **options)
 
 
 def test_shards_names_counts_and_order(tmp_path):
@@ -49,8 +53,6 @@ def test_no_geo_metadata_by_default(tmp_path):
 
 
 def test_stream_fills_shards_across_frame_boundaries(tmp_path):
-    from georeset.build.write import write_stream
-
     frames = [pl.DataFrame({"x": [0, 1, 2]}), pl.DataFrame({"x": [3]}), pl.DataFrame({"x": [4, 5, 6, 7, 8]})]
     paths = write_stream(frames, 9, tmp_path / "d", rows_per_shard=4, row_group_size=2)
     assert [pl.read_parquet(p)["x"].to_list() for p in paths] == [[0, 1, 2, 3], [4, 5, 6, 7], [8]]
@@ -58,16 +60,12 @@ def test_stream_fills_shards_across_frame_boundaries(tmp_path):
 
 
 def test_stream_keeps_geo_metadata_on_every_shard(tmp_path):
-    from georeset.build.write import write_stream
-
     frames = [pl.DataFrame({"geometry": [b"\x01", b"\x02", b"\x03"]})]
     paths = write_stream(frames, 3, tmp_path / "p", rows_per_shard=2, geometry="geometry")
     assert all(b"geo" in pq.read_schema(p).metadata for p in paths)
 
 
 def test_stream_tops_up_a_partly_filled_shard_from_a_larger_frame(tmp_path):
-    from georeset.build.write import write_stream
-
     frames = [pl.DataFrame({"x": [0, 1, 2]}), pl.DataFrame({"x": [3, 4, 5, 6, 7]})]
     paths = write_stream(frames, 8, tmp_path / "d", rows_per_shard=4)
     assert [pl.read_parquet(p)["x"].to_list() for p in paths] == [[0, 1, 2, 3], [4, 5, 6, 7]]

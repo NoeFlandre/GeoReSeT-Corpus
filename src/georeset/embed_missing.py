@@ -35,7 +35,7 @@ from huggingface_hub import (
 
 from georeset import embed_queue, embedding, hub
 from georeset.embed_queue import KEY_COLUMN, Queue
-from georeset.label import attach, gemma_round
+from georeset.label import attach
 from georeset.label.text import sha256_text
 from georeset.publish import themes
 
@@ -250,7 +250,7 @@ def plan(queue: Queue, remote, title: str = PR_TITLE) -> dict:
         return read_plan(queue)
     rel = relevant(
         pl.DataFrame(remote.read(f"labels/{attach.CURRENT}/decisions.parquet", DECISIONS)),
-        pl.DataFrame(remote.read(f"labels/{gemma_round.ROUND}/decisions.parquet", DECISIONS)),
+        pl.DataFrame(remote.read(f"labels/{attach.GEMMA}/decisions.parquet", DECISIONS)),
     )
     have = {track: stored(remote, folder) for track, folder in FOLDERS.items()}
     first = remote.read(remote.files("embeddings")[0], ["text_sha256", "vector"], rows=CANARY_ROWS)

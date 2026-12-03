@@ -64,11 +64,6 @@ def vector_id[T: (int, pl.Expr)](row: T, kind: int) -> T:
     return 2 * row + kind
 
 
-def row_of(vector: int) -> int:
-    """The sample row of an index id."""
-    return int(vector) // 2
-
-
 def relevant(release: Path) -> pl.LazyFrame:
     """The release's rows labelled relevant by the current round, with their ``text_sha256``."""
     labels = pl.scan_parquet(release / "labels" / attach.CURRENT / "decisions.parquet")

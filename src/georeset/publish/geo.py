@@ -35,11 +35,6 @@ def h3_cells(lon: np.ndarray, lat: np.ndarray, resolution: int = CELL_RESOLUTION
     return np.fromiter((h3_int.latlng_to_cell(a, o, resolution) for a, o in pairs), np.uint64, len(lat))
 
 
-def h3_parents(cells: np.ndarray, resolution: int) -> np.ndarray:
-    """Each cell's parent at ``resolution``."""
-    return np.fromiter((h3_int.cell_to_parent(int(c), resolution) for c in cells), np.uint64, len(cells))
-
-
 def hex_counts(points: pl.DataFrame) -> pl.DataFrame:
     """Sum ``n`` per H3 ``cell`` (64-bit id, at ``CELL_RESOLUTION``) of each (lat, lon) point."""
     cells = h3_cells(points["lon"].to_numpy(), points["lat"].to_numpy(), CELL_RESOLUTION)

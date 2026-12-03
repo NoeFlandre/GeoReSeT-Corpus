@@ -11,7 +11,7 @@ from typer.testing import CliRunner
 
 from georeset import cli, embed_missing, embed_queue, embedding, hub
 from georeset.embed_queue import Queue
-from georeset.label import attach, gemma_round
+from georeset.label import attach
 from georeset.label.text import sha256_text
 from georeset.publish import themes
 
@@ -69,7 +69,7 @@ def dataset(tmp_path):
         ).write_parquet(path)
 
     decisions(attach.CURRENT, lfm_yes)
-    decisions(gemma_round.ROUND, gemma_yes)
+    decisions(attach.GEMMA, gemma_yes)
     data = root / "data" / "src" / "train-0.parquet"
     data.parent.mkdir(parents=True)
     pl.DataFrame(

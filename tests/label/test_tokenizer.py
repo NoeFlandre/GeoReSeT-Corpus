@@ -16,8 +16,7 @@ def test_split_template_requires_exactly_one_prompt(rendered):
         split_template(rendered)
 
 
-def test_gemma_template_kwargs_turn_thinking_on():
-    from georeset.label.tokenizer import CHAT_TEMPLATE_KWARGS, GEMMA_CHAT_TEMPLATE_KWARGS
+def test_template_kwargs_are_the_benchmark_s_thinking_off():
+    from georeset.label.tokenizer import CHAT_TEMPLATE_KWARGS
 
     assert CHAT_TEMPLATE_KWARGS == {"enable_thinking": False}
-    assert GEMMA_CHAT_TEMPLATE_KWARGS == {"enable_thinking": True}

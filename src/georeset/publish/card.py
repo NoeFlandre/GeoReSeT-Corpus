@@ -123,7 +123,6 @@ class Corpus:
     what: str  # the texts, plural
     unit: str  # what a hexagon's texts are counted in
     selection: str  # which texts, for the methodology
-    shards: int
     min_texts: int  # per hexagon
     placement: str  # where a text counts on the map, for the card
     only_language: str = ""  # keep only the texts in this language; empty: all
@@ -237,10 +236,6 @@ def _front_matter(ctx: Context) -> str:
 def pinned(repo: str, rev: str) -> str:
     """Markdown link to a dataset repo at one commit."""
     return f"[`{repo}` @ `{rev[:7]}`](https://huggingface.co/datasets/{repo}/tree/{rev})"
-
-
-def km(n: int) -> str:
-    return f"{n:,} km"
 
 
 def parts(text: str) -> dict[str, str]:

@@ -1,4 +1,7 @@
-"""The relevant flag of a corpus row.
+"""The labelling rounds published with the corpus, and the relevant flag of a corpus row.
+
+A round is named from its model slug and its prompt hash, e.g. ``lfm25-dspark-p2fb4856``, and lives in
+``labels/<round>/`` of the dataset (its configuration is in ``labels/rounds.json``).
 
 A release before v2.0 carries ``landuse`` inline. From v2.0 the labels live in the current round's sidecar,
 so the flag is the round's ``yes`` decision, joined on id.
@@ -8,9 +11,15 @@ from pathlib import Path
 
 import polars as pl
 
-from georeset.label import prompt, rounds
+from georeset.label import prompt
 
-CURRENT = rounds.name_for(rounds.SLUG, prompt.PROMPT_SHA256)
+
+def _round(slug: str) -> str:
+    return f"{slug}-p{prompt.PROMPT_SHA256[:7]}"
+
+
+CURRENT = _round("lfm25-dspark")  # LFM2.5-2.6B with its DSpark draft: the round ``landuse`` reads
+GEMMA = _round("gemma4-e4b")  # Gemma 4 E4B-it, the second round
 
 
 def vectors(name: str) -> str:

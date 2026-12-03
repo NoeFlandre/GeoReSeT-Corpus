@@ -1,11 +1,10 @@
 """What places talk about: PCA of the mean text embedding per H3 cell, one per corpus.
 
 Three corpora: the relevant sentences (``LANDUSE``), the same in English only (``ENGLISH``, on the same
-vectors) and the English pool (``ENGLISH_POOL``, original and translated). ``write_sentences`` splits a
-corpus' texts into its shards; each was embedded into the same-named file of the corpus' folder (``id``,
-``lat``, ``lon``, ``vector``), row for row. ``compute`` reads the shards twice: the texts' H3 cells, then
-the cells' mean vectors, whose PCA it fits. Each text counts once, in its cell of ``geo.CELL_RESOLUTION``.
-``render`` turns its outputs into the maps.
+vectors) and the English pool (``ENGLISH_POOL``, original and translated). A corpus' texts come in shards
+(``id``, ``language``, ``lat``, ``lon``), each lined up row for row with a file of vectors. ``compute``
+reads the shards twice: the texts' H3 cells, then the cells' mean vectors, whose PCA it fits. Each text
+counts once, in its cell of ``geo.CELL_RESOLUTION``. ``render`` turns its outputs into the maps.
 """
 
 import json
@@ -35,7 +34,6 @@ LANDUSE = card.Corpus(
     what="relevant sentences",
     unit="sentences",
     selection="distinct `text` of the sentences with `landuse` true",
-    shards=128,
     min_texts=20,
     placement="in the H3 cell of its location",
     key="text_sha256",
@@ -60,25 +58,10 @@ ENGLISH_POOL = replace(
     suffix="_english_pool",
 )
 CORPORA = {corpus.name: corpus for corpus in (LANDUSE, ENGLISH, ENGLISH_POOL)}
-_SELECT = {
-    LANDUSE.name: stats.landuse_sentences,
-    ENGLISH.name: stats.landuse_sentences,
-}
 
 
 def shard_name(i: int, shards: int) -> str:
     return f"train-{i:05d}-of-{shards:05d}.parquet"
-
-
-def write_sentences(data: pl.LazyFrame, out: Path, corpus: card.Corpus = LANDUSE) -> int:
-    """Write a corpus' distinct texts (``id``, ``text``, ``language``, ``lat``, ``lon``) in its shards."""
-    shards = corpus.shards
-    rows = _SELECT[corpus.name](data).collect(engine="streaming")
-    out.mkdir(parents=True, exist_ok=True)
-    size = -(-rows.height // shards)
-    for i in range(shards):
-        rows.slice(i * size, size).write_parquet(out / shard_name(i, shards))
-    return rows.height
 
 
 KEYS = ("id", "text_sha256", "text_en_sha256")  # what a vectors shard is keyed by, older layouts first

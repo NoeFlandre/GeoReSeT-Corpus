@@ -25,3 +25,8 @@ def test_landuse_is_the_round_decision_when_the_release_has_no_column(tmp_path):
     joined = attach.landuse(data, out).sort("id").collect()
     assert joined["landuse"].to_list() == [True, False]
     assert joined["text"].to_list() == ["t1", "t2"]
+
+
+def test_rounds_are_named_from_their_model_slug_and_the_prompt_hash():
+    assert attach.CURRENT == "lfm25-dspark-p2fb4856"
+    assert attach.GEMMA == "gemma4-e4b-p2fb4856"

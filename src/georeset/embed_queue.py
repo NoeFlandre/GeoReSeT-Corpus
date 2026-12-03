@@ -83,10 +83,6 @@ class Queue:
         """Where a file of the outbox goes on the Hub: its path under the outbox."""
         return str(file.relative_to(self.outbox))
 
-    def remaining(self) -> int:
-        """Items not yet finished: waiting in ``items`` or claimed."""
-        return len(list(self.items.glob("*.parquet"))) + len(list(self.claims.rglob("*.parquet")))
-
 
 def item_name(folder: str, part: str) -> str:
     """The file name of a work item; its vectors are written to the same name under the outbox folder."""

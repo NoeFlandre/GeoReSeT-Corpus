@@ -20,17 +20,3 @@ def test_engine_is_the_benchmark_engine_with_the_speed_settings_added():
 
 def test_sampling_is_greedy_with_the_benchmark_budget():
     assert config.SAMPLING == {"temperature": 0.0, "max_new_tokens": 4096}
-
-
-def test_gemma_is_the_pinned_model_with_its_recommended_sampling():
-    from georeset.label import config
-
-    assert config.GEMMA_MODEL_ID == "google/gemma-4-E4B-it"
-    assert config.GEMMA_REVISION == "4ecc2ba63bcac23ba4a767fc87025b1450f84c9c"
-    assert {k: config.GEMMA_SAMPLING[k] for k in ("temperature", "top_p", "top_k")} == {
-        "temperature": 1.0,
-        "top_p": 0.95,
-        "top_k": 64,
-    }
-    assert config.GEMMA_SAMPLING["skip_special_tokens"] is False
-    assert "speculative_draft_model_path" not in config.gemma_engine_kwargs()
