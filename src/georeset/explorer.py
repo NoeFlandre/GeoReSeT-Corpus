@@ -209,51 +209,18 @@ def breakdown(rows: pl.LazyFrame) -> pl.DataFrame:
     return _with_cells(spots).group_by("cell", "source", "language").agg(pl.col("relevant").sum())
 
 
-def scope_list(sentences: pl.DataFrame) -> list[tuple[str, str]]:
-    """The scopes with a PCA of their own, as (column, value): each source, then the most sampled languages."""
+def scoped_places(sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray) -> pl.DataFrame:
+    """The PCA colours of each source and of the ``SCOPED_LANGUAGES`` most sampled languages, as ``scope``
+    (``source:wikipedia``, ``language:fra_Latn``), ``cell``, ``r``, ``g``, ``b``."""
     languages = sentences.group_by("language").len().sort("len", descending=True).head(SCOPED_LANGUAGES)
-    return [("source", s) for s in SOURCES] + [("language", c) for c in languages["language"].to_list()]
-
-
-def scoped_places(
-    sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray, chosen: Sequence[tuple[str, str]]
-) -> pl.DataFrame:
-    """The PCA colours of each chosen scope, as ``scope`` (``source:wikipedia``, ``language:fra_Latn``),
-    ``cell``, ``r``, ``g``, ``b``."""
+    scopes = [("source", "source", s) for s in SOURCES] + [
+        ("language", "language", c) for c in languages["language"]
+    ]
     parts = []
-    for column, value in chosen:
+    for kind, column, value in scopes:
         colours, _ = places(sentences, ids, matrix, scope=pl.col(column) == value)
-        parts.append(colours.with_columns(scope=pl.lit(f"{column}:{value}")))
+        parts.append(colours.with_columns(scope=pl.lit(f"{kind}:{value}")))
     return pl.concat(parts).select("scope", "cell", "r", "g", "b")
-
-
-def sample_and_vectors(release: Path, target: int = SAMPLE) -> tuple[pl.LazyFrame, pl.DataFrame, np.ndarray, np.ndarray]:
-    """The relevant rows, the sample, and the sample's vector ids and matrix (what every build step reads)."""
-    rows = relevant(release)
-    sentences = sample(rows, release / "embeddings", target)
-    ids, matrix = vectors(sentences, release)
-    return rows, sentences, ids, matrix
-
-
-def write_scoped_part(release: Path, out: Path, part: int, parts: int) -> Path:
-    """The PCA colours of every ``parts``-th scope, from ``part`` on, as ``out/scoped_<part>.parquet``.
-
-    Each part recomputes the same sample, so parts can run in parallel on different machines.
-    """
-    _, sentences, ids, matrix = sample_and_vectors(release)
-    chosen = scope_list(sentences)[part::parts]
-    path = out / f"scoped_{part:02d}.parquet"
-    out.mkdir(parents=True, exist_ok=True)
-    scoped_places(sentences, ids, matrix, chosen).write_parquet(path)
-    return path
-
-
-def merge_scoped(folder: Path, out: Path) -> Path:
-    """Every part of ``folder`` as ``out/scoped_places.parquet``."""
-    parts = sorted(folder.glob("scoped_*.parquet"))
-    out.mkdir(parents=True, exist_ok=True)
-    pl.concat([pl.read_parquet(part) for part in parts]).write_parquet(out / "scoped_places.parquet")
-    return out / "scoped_places.parquet"
 
 
 def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory: str = FACTORY) -> dict:
@@ -261,13 +228,16 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
     import faiss
 
     out.mkdir(parents=True, exist_ok=True)
-    rows, sentences, ids, matrix = sample_and_vectors(release, target)
+    rows = relevant(release)
+    sentences = sample(rows, release / "embeddings", target)
     sentences.write_parquet(out / "sentences.parquet")
     sampled = sentences.group_by("cell").agg(sampled=pl.len().cast(pl.Int64))
     cells = cell_counts(rows).join(sampled, on="cell", how="left").fill_null(0)
     cells.write_parquet(out / "cells.parquet")
+    ids, matrix = vectors(sentences, release)
     faiss.write_index(index(matrix, ids, factory), str(out / "index.faiss"))
     colours, alike = places(sentences, ids, matrix)
+    scoped_places(sentences, ids, matrix).write_parquet(out / "scoped_places.parquet")
     breakdown(rows).write_parquet(out / "breakdown.parquet")
     colours.write_parquet(out / "places.parquet")
     np.save(out / "places.npy", alike)

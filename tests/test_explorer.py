@@ -254,34 +254,3 @@ def test_publish_app_still_uploads_when_the_space_never_had_data(tmp_path, monke
     monkeypatch.setattr(explorer, "HfApi", Api)
     assert explorer.publish_app(tmp_path) == "https://hf.co/c/2"
     assert calls == ["create", "upload"]
-
-
-def test_scoped_parts_merge_into_the_scopes_of_the_sample(release, tmp_path):
-    from typer.testing import CliRunner
-
-    from georeset import cli
-
-    parts = tmp_path / "parts"
-    for part in range(2):
-        explorer.write_scoped_part(release, parts, part, 2)
-    merged = tmp_path / "data"
-    assert explorer.merge_scoped(parts, merged) == merged / "scoped_places.parquet"
-    _, sentences, _, _ = explorer.sample_and_vectors(release)
-    expected = {f"{column}:{value}" for column, value in explorer.scope_list(sentences)}
-    assert set(pl.read_parquet(merged / "scoped_places.parquet")["scope"].unique()) <= expected
-    result = CliRunner().invoke(cli.app, ["explorer-merge", "--folder", str(parts), "--out", str(merged)])
-    assert result.exit_code == 0, result.output
-
-
-def test_the_scoped_command_fetches_and_writes_its_part(release, tmp_path, monkeypatch):
-    from typer.testing import CliRunner
-
-    from georeset import cli, hub
-
-    monkeypatch.setattr(hub, "revision_of", lambda repo, ref: "rev")
-    monkeypatch.setattr(hub, "snapshot", lambda repo, rev, dest, patterns: None)
-    result = CliRunner().invoke(
-        cli.app, ["explorer-scoped", "--part", "1", "--parts", "2", "--scratch", str(release), "--out", str(tmp_path)]
-    )
-    assert result.exit_code == 0, result.output
-    assert (tmp_path / "scoped_01.parquet").is_file()
