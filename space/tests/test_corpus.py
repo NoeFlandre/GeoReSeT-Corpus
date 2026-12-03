@@ -82,3 +82,26 @@ def test_compare_says_which_query_each_place_leans_to(corpus):
     assert lean["lean"].to_list() == pytest.approx([1.0, -1.0])
     nothing = corpus.compare(lyon, paris, k=1, languages=["deu_Latn"])
     assert nothing.height == 0
+
+
+def test_layers_follow_the_source_and_language_filters(corpus):
+    everything = {row[0]: row for row in corpus.layers([], [])}
+    assert everything[cell(PARIS)][1] == 120 and everything[cell(LYON)][1] == 40
+    only_wikipedia = {row[0]: row for row in corpus.layers(["wikipedia"], [])}
+    assert set(only_wikipedia) == {cell(PARIS)} and only_wikipedia[cell(PARIS)][1] == 40
+    assert only_wikipedia[cell(PARIS)][3:] == ("eng_Latn", "wikipedia")
+    only_french = {row[0]: row for row in corpus.layers([], ["fra_Latn"])}
+    assert only_french[cell(PARIS)][1] == 80 and only_french[cell(LYON)][1] == 40
+
+
+def test_the_pca_follows_one_source_or_one_language_else_all(corpus):
+    assert corpus.pca_scope([], []) == "all"
+    assert corpus.pca_scope(["wikipedia"], []) == "source:wikipedia"
+    assert corpus.pca_scope([], ["fra_Latn"]) == "language:fra_Latn"
+    assert corpus.pca_scope(["website", "wikipedia"], []) == "all"
+    assert corpus.pca_scope(["wikipedia"], ["fra_Latn"]) == "all"
+    assert corpus.pca_scope([], ["rus_Cyrl"]) == "all"  # not one of the precomputed languages
+    paris_wiki = {row[0]: row[2] for row in corpus.layers(["wikipedia"], [])}
+    assert paris_wiki[cell(PARIS)] == "#c80000"
+    paris_all = {row[0]: row[2] for row in corpus.layers([], [])}
+    assert paris_all[cell(PARIS)] is not None

@@ -81,6 +81,22 @@ def data(tmp_path: Path) -> Path:
         {"cell": [cell(PARIS), cell(LYON)], "r": [255, 0], "g": [16, 0], "b": [0, 255]},
         schema={"cell": pl.String, "r": pl.UInt8, "g": pl.UInt8, "b": pl.UInt8},
     ).write_parquet(tmp_path / "places.parquet")
+    pl.DataFrame(
+        {
+            "scope": ["source:wikipedia", "language:fra_Latn"],
+            "cell": [cell(PARIS), cell(PARIS)],
+            "r": [200, 10], "g": [0, 20], "b": [0, 30],
+        },
+        schema={"scope": pl.String, "cell": pl.String, "r": pl.UInt8, "g": pl.UInt8, "b": pl.UInt8},
+    ).write_parquet(tmp_path / "scoped_places.parquet")
+    pl.DataFrame(
+        {
+            "cell": [cell(PARIS), cell(PARIS), cell(PARIS), cell(LYON)],
+            "source": ["website", "osm_description", "wikipedia", "website"],
+            "language": ["fra_Latn", "fra_Latn", "eng_Latn", "fra_Latn"],
+            "relevant": [70, 10, 40, 40],
+        }
+    ).write_parquet(tmp_path / "breakdown.parquet")
     np.save(tmp_path / "places.npy", np.array([[1, 0], [0.6, 0.8]], np.float16))
     ids = [2 * r + k for r in range(len(SENTENCES)) for k in (0, 1) if not (r == 1 and k == 1)]
     index = faiss.index_factory(DIM, "IVF1,Flat", faiss.METRIC_INNER_PRODUCT)
