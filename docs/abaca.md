@@ -6,9 +6,10 @@ the others. Run it on a Grid'5000 frontend or inside a job, never on a laptop.
 
 ## What it does
 
-- **Place:** `read_pools` reads the free GPUs of every site over ssh. `place` spreads
-  jobs over the pools with most free GPUs. `launch` submits one job per placement with
-  `SHARD_INDEX` and `SHARD_COUNT`.
+- **Place:** `read_gpus` reads every GPU of every site over ssh, counting GPU ids, not
+  CPU core records. `plan` splits jobs over the sites by usable GPUs. `launch` submits
+  each shard with `SHARD_INDEX` and `SHARD_COUNT`, naming every compatible cluster of
+  its site rather than one pinned cluster. `grele` is excluded (torch fails there).
 - **Submit:** `oarsub_line` builds the line for `oarsub -q abaca`. OAR maps that queue
   to `p3` (project `evergreen`) on the nodesets in `NODESETS`.
 - **Stage:** `stage_file` copies a file into node-local `/tmp` and checks its SHA-256
@@ -44,7 +45,10 @@ outputs out of home where possible: stage in `/tmp` and gather into one site.
 
 ## Do not wait in vain
 
-- `place` only uses GPUs that are free when the pools are read, so most shards start at once.
+- `usable` takes only GPUs that are free now and whose node has enough free cores and
+  walltime room, so most shards start at once.
+- `relaunch_stale(sites, prefix, job, max_wait_s)` cancels this user's jobs that queued
+  past the limit and resubmits them where GPUs are free now.
 - A shard can still queue if another job takes its GPU first. `cancel_stale(site, prefix,
   max_wait_s)` cancels this user's jobs whose name starts with `prefix` and that waited
   longer than `max_wait_s`. Jobs of other threads are never touched. The dispatcher uses
