@@ -177,23 +177,23 @@ def test_retry_asks_again_until_the_last_try(monkeypatch):
         embed_missing.retry(boom, tries=2)
 
 
-def test_hub_remote_reads_only_what_it_asks_for(dataset, api, monkeypatch):
-    opened = []
+def test_hub_remote_downloads_each_file_once_then_reads_it_locally(dataset, api, monkeypatch, tmp_path):
+    downloads = []
 
-    class FakeFileSystem:
-        def open(self, path, mode):
-            ref, relative = path.removeprefix(f"datasets/{embed_missing.REPO}@").split("/", 1)
-            opened.append(ref)
-            return open(dataset / relative, mode)
+    def download(repo, path, repo_type, revision, cache_dir):
+        downloads.append((repo, path, revision, cache_dir))
+        return str(dataset / path)
 
-    monkeypatch.setattr(embed_missing, "HfFileSystem", FakeFileSystem)
+    monkeypatch.setattr(embed_missing, "hf_hub_download", download)
     api.files = ["embeddings/train-0.parquet", "embeddings_en/train-0.parquet", "other/x.parquet"]
-    remote = embed_missing.HubRemote("refs/pr/7")
+    remote = embed_missing.HubRemote("refs/pr/7", cache=tmp_path / "cache")
     assert remote.files("embeddings") == ["embeddings/train-0.parquet"]
     assert remote.read("embeddings/train-0.parquet", ["text_sha256"]).column_names == ["text_sha256"]
     assert remote.read("embeddings/train-0.parquet", ["text_sha256"], rows=1).num_rows == 1
     assert remote.schema("embeddings/train-0.parquet").field("vector").type == pa.list_(pa.float16(), 1024)
-    assert opened == ["refs%2Fpr%2F7"] * 3
+    assert downloads == [
+        (embed_missing.REPO, "embeddings/train-0.parquet", "refs/pr/7", str(tmp_path / "cache"))
+    ]
     assert embed_missing.HubRemote("v2.3").open_pull_request("title") == 9
     assert api.pull_requests == ["title"]
 
@@ -511,3 +511,17 @@ def test_embed_missing_tidy_renames_the_pull_request_files(tmp_path, monkeypatch
     assert result.exit_code == 0, result.output
     assert result.output == "1 files renamed\n"
     assert seen == [("api", 5, ["embeddings/train-orig-00000.parquet"])]
+
+
+def test_pacer_spaces_the_calls_of_one_process():
+    now, slept = [0.0], []
+
+    def sleep(seconds):
+        slept.append(seconds)
+        now[0] += seconds
+
+    pacer = embed_missing.Pacer(2.5, clock=lambda: now[0], sleep=sleep)
+    for _ in range(3):
+        pacer.wait()
+    assert slept == [0.4, 0.4]
+    assert embed_missing.DOWNLOADS_PER_SECOND * 2 <= 5

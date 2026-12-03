@@ -3,7 +3,6 @@ import json
 from conftest import build_all
 from huggingface_hub import DatasetCard
 
-from georeset.label import attach
 from georeset.publish import report
 
 
@@ -121,9 +120,9 @@ def test_build_card_adds_the_eunis_labels(layout):
 
     build_all(layout)
     (layout.work / "revisions.json").write_text(json.dumps({"me/up": "abcdef123"}))
-    for folder in (attach.vectors("embeddings"), "polygons/eunis"):
+    for folder in ("embeddings", "polygons/eunis"):
         (layout.out / folder).mkdir(parents=True)
-    pl.DataFrame({"id": ["a"]}).write_parquet(layout.out / attach.vectors("embeddings") / "train-0.parquet")
+    pl.DataFrame({"id": ["a"]}).write_parquet(layout.out / "embeddings" / "train-0.parquet")
     pl.DataFrame({"polygon_id": ["way/1"], "max_eunis_share_code": ["T1"]}).write_parquet(
         layout.out / "polygons" / "eunis" / "train-0.parquet"
     )
@@ -137,14 +136,14 @@ def test_english_context_counts_the_vectors(tmp_path, monkeypatch):
 
     out = tmp_path / "out"
     assert report.english_context(out) is None
-    (out / attach.vectors("embeddings_en")).mkdir(parents=True)
-    pl.DataFrame({"id": ["a", "b"]}).write_parquet(out / attach.vectors("embeddings_en") / "train-0.parquet")
+    (out / "embeddings_en").mkdir(parents=True)
+    pl.DataFrame({"id": ["a", "b"]}).write_parquet(out / "embeddings_en" / "train-0.parquet")
     scanned, scan = [], pl.scan_parquet
     monkeypatch.setattr(pl, "scan_parquet", lambda path: scanned.append(path) or scan(path))
     assert report.english_context(out) == report.card.English(
         embedded=2, model=report.themes.MODEL, prompt=report.themes.PROMPT, tokens=512
     )
-    assert [str(p.relative_to(out)) for p in scanned] == [f"{attach.vectors('embeddings_en')}/*.parquet"]
+    assert [str(p.relative_to(out)) for p in scanned] == ["embeddings_en/*.parquet"]
 
 
 def test_build_card_adds_the_english_vectors(layout):
@@ -152,9 +151,7 @@ def test_build_card_adds_the_english_vectors(layout):
 
     build_all(layout)
     (layout.work / "revisions.json").write_text(json.dumps({"me/up": "abcdef123"}))
-    (layout.out / attach.vectors("embeddings_en")).mkdir(parents=True)
-    pl.DataFrame({"id": ["a"]}).write_parquet(
-        layout.out / attach.vectors("embeddings_en") / "train-0.parquet"
-    )
+    (layout.out / "embeddings_en").mkdir(parents=True)
+    pl.DataFrame({"id": ["a"]}).write_parquet(layout.out / "embeddings_en" / "train-0.parquet")
     text = report.build_card(layout, "me/data", "https://github.com/me/code").read_text()
     assert "7. **Embeddings of the English translations.** The 1 distinct" in text

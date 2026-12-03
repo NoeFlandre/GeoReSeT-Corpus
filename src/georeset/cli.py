@@ -7,7 +7,7 @@ from typing import Annotated
 import typer
 from huggingface_hub import HfApi
 
-from georeset import embed_missing, embedding, explorer, hub, pca
+from georeset import embed_missing, embedding, explorer, hub, pca, translation_drop
 from georeset.build import pipeline, stage
 from georeset.embed_queue import Queue
 from georeset.label import attach
@@ -257,6 +257,26 @@ def embed_missing_check(queue: QueueDir = Queued) -> None:
     typer.echo("\n".join(problems) or "check ok")
     if problems:
         raise typer.Exit(code=1)
+
+
+@app.command("translation-drop-keys")
+def translation_drop_keys(queue: QueueDir = Queued) -> None:
+    """The English keys whose every translation is flagged; the queue's work items and targets without them
+    (CPU job, before the workers)."""
+    q = Queue(queue)
+    found = translation_drop.keys(q, embed_missing.HubRemote(embed_missing.BASE))
+    pruned = translation_drop.prune(q, translation_drop.read_dropped(q))
+    typer.echo(f"{found} keys to drop; {pruned} texts pruned")
+
+
+@app.command("translation-drop-rewrite")
+def translation_drop_rewrite(queue: QueueDir = Queued, scratch: Scratch = Path("/tmp/georeset-drop")) -> None:
+    """The pull request's embeddings_en files without the dropped keys, re-uploaded (CPU job)."""
+    q = Queue(queue)
+    pr = embed_missing.read_plan(q)["pr"]
+    remote = embed_missing.pr_remote(q)
+    changed = translation_drop.rewrite(HfApi(), pr, remote, translation_drop.read_dropped(q), scratch)
+    typer.echo(f"{changed} files rewritten")
 
 
 @app.command("embed-missing-tidy")

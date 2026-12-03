@@ -81,12 +81,18 @@ def write_sentences(data: pl.LazyFrame, out: Path, corpus: card.Corpus = LANDUSE
     return rows.height
 
 
+KEYS = ("id", "text_sha256", "text_en_sha256")  # what a vectors shard is keyed by, older layouts first
+
+
 def read_vectors(source) -> tuple[pl.Series, np.ndarray]:
-    """An embeddings shard: its ``id`` and its vectors as a float16 matrix (summed in float64 by chunks)."""
-    table = pq.read_table(source, columns=["id", "vector"])
+    """A vectors shard: its key (``id``, or the SHA-256 of its text) as ``id``, and its vectors as a float16
+    matrix (summed in float64 by chunks)."""
+    names = pq.read_schema(source).names
+    key = next(name for name in KEYS if name in names)
+    table = pq.read_table(source, columns=[key, "vector"])
     column = table.column("vector").combine_chunks()
     vectors = column.values.to_numpy(zero_copy_only=False).reshape(len(column), -1)
-    ids = pl.Series("id", table.column("id").combine_chunks())
+    ids = pl.Series("id", table.column(key).combine_chunks())
     return ids, vectors
 
 
@@ -111,12 +117,19 @@ def _rows(text: Path, language: str) -> pl.DataFrame:
 def _pairs(
     sentences: list[Path], embeddings: list, languages: list[str]
 ) -> Iterator[tuple[pl.DataFrame, np.ndarray]]:
-    """Each sentence shard and the vectors of its rows; only the rows in its ``language`` if given."""
+    """Each sentence shard and the vectors of its rows; only the rows in its ``language`` if given.
+
+    A vectors shard may hold more keys than its sentence shard (texts without a place on this map): those
+    are left out, and the rest must then match the sentence shard row for row.
+    """
 
     def load(triple: tuple[Path, object, str]) -> tuple[pl.DataFrame, np.ndarray]:
         text, source, language = triple
         rows = pl.read_parquet(text)
         ids, vectors = read_vectors(source)
+        if ids.len() != rows.height:
+            keep = ids.is_in(rows["id"].implode()).to_numpy()
+            ids, vectors = ids.filter(keep), vectors[keep]
         if not rows["id"].equals(ids, check_names=False):
             raise ValueError(f"{source} does not match {text} row for row")
         if language:
