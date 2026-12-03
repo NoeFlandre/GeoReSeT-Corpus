@@ -161,7 +161,8 @@ class Explorer:
         """The map with ``cell`` selected, and its sentences: the last search's matches first."""
         info = self.corpus.cell_info(cell, sources, languages)
         if info is None:
-            return map_value(self.corpus, sources, languages, scores, cell), NOTHING_HERE
+            selected = cell if self.corpus.has_cell(cell) else None  # a real place, its filters leave nothing
+            return map_value(self.corpus, sources, languages, scores, selected), NOTHING_HERE
         rows = self.corpus.in_cell(cell, sources, languages)
         if scores:
             rows = rows.join(_hits(self.corpus, scores).select("row", "score"), on="row", how="left")

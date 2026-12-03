@@ -128,6 +128,10 @@ class Corpus:
         lean = both.with_columns(lean=pl.col("first") - pl.col("second"))
         return lean.sort(["lean", "cell"], descending=[True, False])
 
+    def has_cell(self, cell: str) -> bool:
+        """Whether ``cell`` holds any relevant sentence of the release."""
+        return self.cells.filter(pl.col("cell") == cell).height > 0
+
     def cell_info(
         self, cell: str, sources: Sequence[str] = (), languages: Sequence[str] = ()
     ) -> dict | None:
