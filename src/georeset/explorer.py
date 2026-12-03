@@ -224,7 +224,8 @@ def scoped_places(
 ) -> pl.DataFrame:
     """The PCA colours of each chosen scope: ``scope``, ``cell``, ``r``, ``g``, ``b``."""
     parts = [
-        places(sentences, ids, matrix, scope=rows)[0].with_columns(scope=pl.lit(name)) for name, rows in chosen
+        places(sentences, ids, matrix, scope=rows)[0].with_columns(scope=pl.lit(name))
+        for name, rows in chosen
     ]
     return pl.concat(parts).select("scope", "cell", "r", "g", "b")
 

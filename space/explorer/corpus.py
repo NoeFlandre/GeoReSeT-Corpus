@@ -132,9 +132,7 @@ class Corpus:
         """Whether ``cell`` holds any relevant sentence of the release."""
         return self.cells.filter(pl.col("cell") == cell).height > 0
 
-    def cell_info(
-        self, cell: str, sources: Sequence[str] = (), languages: Sequence[str] = ()
-    ) -> dict | None:
+    def cell_info(self, cell: str, sources: Sequence[str] = (), languages: Sequence[str] = ()) -> dict | None:
         """A cell's relevant sentences the filters keep, in total (``relevant``) and per source; ``None``
         when there are none."""
         rows = _filter(self.breakdown.filter(pl.col("cell") == cell), sources, languages)

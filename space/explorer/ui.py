@@ -34,7 +34,9 @@ K = 200  # matches shown by default
 LEGEND_LANGUAGES = 10  # languages with their own colour on the language layer and in its legend
 HINT = '<p class="gx-empty">Click a cell, search, or press “Surprise me”.</p>'
 NOTHING_HERE = '<p class="gx-empty">No sentence here matches these filters.</p>'
-NO_SURPRISE = '<p class="gx-empty">No place matches these filters, so there is nothing to surprise you with.</p>'
+NO_SURPRISE = (
+    '<p class="gx-empty">No place matches these filters, so there is nothing to surprise you with.</p>'
+)
 SHOWN = 8  # closest sentences listed per query in a comparison
 ASSETS = files("explorer").joinpath("assets")
 LIBRARIES = (
@@ -151,7 +153,9 @@ class Explorer:
         mine = self.corpus.sentences.filter(pl.col("cell").is_in(alike["cell"].implode()))
         one = mine.group_by("cell", maintain_order=True).first()
         rows = alike.join(one, on="cell").sort("similarity", descending=True)
-        panel = views.similar_header(self.corpus.cell_info(cell, sources, languages) or {"relevant": 0}, rows.height)
+        panel = views.similar_header(
+            self.corpus.cell_info(cell, sources, languages) or {"relevant": 0}, rows.height
+        )
         world = map_value(self.corpus, sources, languages, selected=cell, similar=alike.rows())
         return world, panel + views.place_cards(rows)
 
