@@ -40,7 +40,7 @@ def test_by_source_and_total():
 
 
 def test_by_source_gives_the_gemma_shares_when_the_rows_have_its_decision():
-    data = _data().with_columns(gemma=pl.Series(["yes", "no", None, "yes"]))
+    data = _data().with_columns(gemma=pl.Series(["yes", "no", "failed", "yes"]))
     out = stats.by_source(data)
     assert out.columns[-2:] == ["gemma", "gemma_failed"]
     shares = {row["source"]: (row["gemma"], row["gemma_failed"]) for row in out.iter_rows(named=True)}

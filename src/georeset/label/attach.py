@@ -34,7 +34,7 @@ def _decisions(release: Path, round_name: str) -> pl.LazyFrame:
 def corpus(release: Path) -> pl.LazyFrame:
     """The rows (``data/``) of the release downloaded in ``release``, with a boolean ``landuse``.
 
-    With the Gemma round in the release, ``gemma`` holds its decision: ``yes``, ``no``, or null if it failed.
+    With the Gemma round in the release, ``gemma`` holds its decision: ``yes``, ``no`` or ``failed``.
     """
     data = pl.scan_parquet(release / "data" / "*" / "*" / "*.parquet")
     if "landuse" not in data.collect_schema().names():

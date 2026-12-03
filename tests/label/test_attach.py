@@ -42,9 +42,9 @@ def test_corpus_adds_the_gemma_decision_when_the_release_has_that_round(tmp_path
     out = _data(_round_folder(tmp_path), pl.DataFrame({"id": ["a", "b"]}))
     gemma = out / "labels" / attach.GEMMA
     gemma.mkdir()
-    pl.DataFrame({"id": ["a", "b"], "decision": [None, "yes"]}).write_parquet(gemma / "decisions.parquet")
+    pl.DataFrame({"id": ["a", "b"], "decision": ["failed", "yes"]}).write_parquet(gemma / "decisions.parquet")
     joined = attach.corpus(out).sort("id").collect()
-    assert joined["gemma"].to_list() == [None, "yes"]
+    assert joined["gemma"].to_list() == ["failed", "yes"]
     assert joined["landuse"].to_list() == [True, False]
 
 
