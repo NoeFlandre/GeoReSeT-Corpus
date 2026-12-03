@@ -67,7 +67,7 @@ def retry[T](load: Callable[[], T], tries: int = 10, wait_s: float = 120) -> T:
 
 
 class HubRemote:
-    """A revision of the dataset: its parquet files, each downloaded once to a local cache and read from there.
+    """A revision of the dataset: its parquet files, each downloaded once to a local cache, then read there.
 
     Reading a parquet file over the Hub's file system costs one request per byte range; a download costs one
     request per file, so every later read of the file is local. The Hub's rate limit is per organisation.
