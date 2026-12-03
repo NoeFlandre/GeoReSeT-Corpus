@@ -34,7 +34,6 @@ import numpy as np
 import polars as pl
 import pyarrow.compute as pc
 import pyarrow.dataset as ds
-import pyarrow.parquet as pq
 from huggingface_hub import HfApi, SpaceHardware
 from huggingface_hub.errors import EntryNotFoundError
 
