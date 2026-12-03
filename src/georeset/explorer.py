@@ -26,6 +26,7 @@ hundred bytes each, so the same build scales from the sample to the whole corpus
 import contextlib
 import itertools
 import json
+from collections.abc import Sequence
 from pathlib import Path
 
 import h3
@@ -33,6 +34,7 @@ import numpy as np
 import polars as pl
 import pyarrow.compute as pc
 import pyarrow.dataset as ds
+import pyarrow.parquet as pq
 from huggingface_hub import HfApi, SpaceHardware
 from huggingface_hub.errors import EntryNotFoundError
 
@@ -213,16 +215,62 @@ def places(
         empty = pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)})
         return empty, np.zeros((0, PLACE_DIMS), np.float16)
     means = np.stack([matrix[at.to_numpy()].mean(axis=0) for at in groups["at"]])
-    means /= np.linalg.norm(means, axis=1, keepdims=True)
+    return _pca_places(groups["cell"].to_list(), means)
+
+
+def _pca_places(cells: list[str], means: np.ndarray) -> tuple[pl.DataFrame, np.ndarray]:
+    """The PCA of each place's mean vector: its colour (``r``, ``g``, ``b``) and its ``PLACE_DIMS`` vector."""
+    means = means / np.linalg.norm(means, axis=1, keepdims=True)
     centred = means - means.mean(axis=0)
     _, spread, axes = np.linalg.svd(centred, full_matrices=False)
     kept = min(PLACE_DIMS, int((spread > 1e-6 * spread[0]).sum()))  # no axis along which places do not differ
     scores = centred @ axes[:kept].T
     first = np.pad(scores[:, :3], ((0, 0), (0, max(0, 3 - scores.shape[1]))))
     rgb = np.round(stats.unit_scale(first) * 255).astype(np.uint8)
-    colours = pl.DataFrame({"cell": groups["cell"], "r": rgb[:, 0], "g": rgb[:, 1], "b": rgb[:, 2]})
+    colours = pl.DataFrame({"cell": cells, "r": rgb[:, 0], "g": rgb[:, 1], "b": rgb[:, 2]})
     unit = scores / np.maximum(np.linalg.norm(scores, axis=1, keepdims=True), 1e-12)
     return colours, unit.astype(np.float16)
+
+
+def full_means(embeddings: Path, resolutions: Sequence[int] = RESOLUTIONS) -> dict[int, tuple[list[str], np.ndarray]]:
+    """The mean embedding of every relevant text in each cell, at each resolution, from all the embedded texts
+    (not the sample): ``{resolution: (cells, means)}`` for the cells with at least ``PLACE_MIN`` texts."""
+    sums: dict[int, dict[str, np.ndarray]] = {r: {} for r in resolutions}
+    counts: dict[int, dict[str, int]] = {r: {} for r in resolutions}
+    for shard in sorted(embeddings.glob("*.parquet")):
+        table = pq.read_table(shard, columns=["lat", "lon", "vector"])
+        dims = table.schema.field("vector").type.list_size
+        vectors = table["vector"].combine_chunks().flatten().to_numpy().reshape(-1, dims).astype(np.float32)
+        places_of = np.stack([table["lat"].to_numpy(), table["lon"].to_numpy()], axis=1)
+        unique, where = np.unique(places_of, axis=0, return_inverse=True)
+        for r in resolutions:
+            cells_of = np.array([h3.latlng_to_cell(lat, lon, r) for lat, lon in unique])[where.ravel()]
+            order = np.argsort(cells_of, kind="stable")
+            names, starts, sizes = np.unique(cells_of[order], return_index=True, return_counts=True)
+            block = np.add.reduceat(vectors[order], starts, axis=0)
+            for name, total, size in zip(names, block, sizes, strict=True):
+                sums[r][name] = sums[r].get(name, 0) + total
+                counts[r][name] = counts[r].get(name, 0) + int(size)
+    out = {}
+    for r in resolutions:
+        kept = [cell for cell, n in counts[r].items() if n >= PLACE_MIN]
+        means = np.stack([sums[r][cell] / counts[r][cell] for cell in kept]) if kept else np.zeros((0, 0))
+        out[r] = (kept, means.astype(np.float32))
+    return out
+
+
+def full_places(
+    embeddings: Path, resolutions: Sequence[int] = RESOLUTIONS
+) -> dict[int, tuple[pl.DataFrame, np.ndarray]]:
+    """The PCA colours and vectors of every resolution's places, from all their relevant texts."""
+    out = {}
+    for r, (cells, means) in full_means(embeddings, resolutions).items():
+        if len(cells) < 2:  # no PCA without two places
+            out[r] = (pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)}),
+                      np.zeros((0, PLACE_DIMS), np.float16))
+        else:
+            out[r] = _pca_places(cells, means)
+    return out
 
 
 def breakdown(rows: pl.LazyFrame) -> pl.DataFrame:
