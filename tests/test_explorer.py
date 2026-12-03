@@ -203,7 +203,6 @@ def test_publish_uploads_the_data_then_the_app_and_drops_the_old_data(tmp_path, 
             calls.append(("upload", options["repo_id"], options.get("path_in_repo")))
             return type("Info", (), {"commit_url": "https://hf.co/c/1"})()
 
-
     monkeypatch.setattr(explorer, "HfApi", Api)
     data = tmp_path / "data"
     data.mkdir()
@@ -222,6 +221,7 @@ def test_publish_uploads_the_data_then_the_app_and_drops_the_old_data(tmp_path, 
         ("upload", explorer.SPACE, None),
     ]
     assert "sample of 7 relevant" in (data / "README.md").read_text()
+
 
 def test_places_colour_each_cell_by_the_pca_of_its_mean_vector(release):
     sample = explorer.sample(explorer.relevant(release), release / "embeddings", target=10)
