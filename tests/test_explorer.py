@@ -166,6 +166,8 @@ def test_build_writes_the_space_data_and_its_manifest(release, tmp_path):
     assert manifest["resolution"] == explorer.RESOLUTION
     assert manifest["places"] == pl.read_parquet(out / "places.parquet").height == 0  # no cell has PLACE_MIN
     assert np.load(out / "places.npy").shape[1] == explorer.PLACE_DIMS
+    assert np.load(out / "reduced.npy").shape == (6, explorer.REDUCED_DIMS)
+    assert not (out / "scoped_places.parquet").exists()
 
 
 def test_the_command_builds_from_the_tagged_release(release, tmp_path, monkeypatch):
@@ -200,7 +202,7 @@ def test_publish_uploads_the_data_then_the_app_and_drops_the_old_data(tmp_path, 
             calls.append(("delete", repo_id, path))
 
         def upload_folder(self, **options):
-            calls.append(("upload", options["repo_id"], options.get("path_in_repo")))
+            calls.append(("upload", options["repo_id"], options.get("delete_patterns")))
             return type("Info", (), {"commit_url": "https://hf.co/c/1"})()
 
     monkeypatch.setattr(explorer, "HfApi", Api)
@@ -215,24 +217,25 @@ def test_publish_uploads_the_data_then_the_app_and_drops_the_old_data(tmp_path, 
     assert result.exit_code == 0, result.output
     assert calls == [
         ("create", explorer.DATA_REPO, "dataset"),
-        ("upload", explorer.DATA_REPO, None),
+        ("upload", explorer.DATA_REPO, ["*.parquet", "*.npy", "*.faiss"]),  # files of an older build go
         ("create", explorer.SPACE, "space"),
         ("delete", explorer.SPACE, "data"),
-        ("upload", explorer.SPACE, None),
+        ("upload", explorer.SPACE, list(explorer.APP)),
     ]
     assert "sample of 7 relevant" in (data / "README.md").read_text()
 
 
-def test_places_colour_each_cell_by_the_pca_of_its_mean_vector(release):
+def test_reduced_vectors_keep_each_sampled_sentence_s_text_vector_on_the_sample_s_main_axes(release):
     sample = explorer.sample(explorer.relevant(release), release / "embeddings", target=10)
     ids, vectors = explorer.vectors(sample, release)
-    colours, alike = explorer.places(sample, ids, vectors, minimum=2)
-    assert sorted(colours["cell"]) == sorted([_cell(PARIS), _cell(LYON)])
-    # Two places: one axis, on which they sit at opposite ends; the other colours stay at zero.
-    assert sorted(colours["r"]) == [0, 255] and colours["g"].to_list() == colours["b"].to_list() == [0, 0]
-    assert alike.dtype == np.float16 and float(alike[0] @ alike[1]) == pytest.approx(-1, abs=1e-2)
-    few, none = explorer.places(sample, ids, vectors, minimum=4)  # only Paris has 4
-    assert few.height == 0 and none.shape == (0, explorer.PLACE_DIMS)
+    reduced = explorer.reduced(sample, ids, vectors)
+    assert reduced.dtype == np.float16 and reduced.shape == (sample.height, explorer.REDUCED_DIMS)
+    text = vectors[ids % 2 == explorer.TEXT]
+    centred = text - text.mean(axis=0)
+    rows = reduced[ids[ids % 2 == explorer.TEXT] // 2].astype(np.float32)
+    # The sample has fewer texts than dimensions: its axes keep every distance between them.
+    gram = centred @ centred.T
+    assert np.allclose(rows @ rows.T, gram, atol=1e-2)
 
 
 def test_publish_app_still_uploads_when_the_space_never_had_data(tmp_path, monkeypatch):

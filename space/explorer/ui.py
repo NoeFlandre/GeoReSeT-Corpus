@@ -75,12 +75,10 @@ def map_value(
     resolution = corpus.resolution if resolution is None else resolution
     matches = corpus.per_cell(_hits(corpus, scores), resolution).rows() if scores else []
     focused = selected if focus else None
-    scope = corpus.pca_scope(sources, languages, resolution)
     state = {
         "resolution": resolution,
         "cells": corpus.layers(sources, languages, resolution),
-        "pca_scope": scope,
-        "pca_label": None if scope is None else _scope_label(scope),
+        "pca_label": pca_label(sources, languages),
         "matches": matches,
         "selected": selected,
         "focus": focused,
@@ -89,15 +87,19 @@ def map_value(
     return json.dumps({**state, "compare": compare or []})
 
 
-def _scope_label(scope: str) -> str:
-    """What a PCA scope is called on the map: its sources, its language, or all sentences."""
-    kind, _, value = scope.partition(":")
-    if kind == "sources":
-        names = [views.SOURCES[source] for source in value.split("+")]
-        return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-    if kind == "language":
-        return views.language_name(value)
-    return "all sentences"
+def _names(names: list[str]) -> str:
+    """``names`` as a phrase: "a", "a and b", "a, b and c"."""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def pca_label(sources: Sequence[str], languages: Sequence[str]) -> str:
+    """What the PCA the filters show is of: its sources, in its languages, or all sentences."""
+    sources = [] if set(sources) == set(views.SOURCES) else [s for s in views.SOURCES if s in sources]
+    kept = _names([views.SOURCES[source] for source in sources]) if sources else ""
+    spoken = _names([views.language_name(language) for language in languages]) if languages else ""
+    if kept and spoken:
+        return f"{kept}, in {spoken}"
+    return kept or spoken or "all sentences"
 
 
 def _hits(corpus: Corpus, scores: Scores) -> pl.DataFrame:

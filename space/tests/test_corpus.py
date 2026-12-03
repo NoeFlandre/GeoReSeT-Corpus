@@ -102,18 +102,29 @@ def test_layers_follow_the_source_and_language_filters(corpus):
     assert only_french[cell(PARIS)][1] == 80 and only_french[cell(LYON)][1] == 40
 
 
-def test_the_pca_follows_the_sources_or_one_language_and_is_off_otherwise(corpus):
-    assert corpus.pca_scope([], []) == "all"
-    assert corpus.pca_scope(["wikipedia"], []) == "sources:wikipedia"
-    assert corpus.pca_scope(["wikipedia", "website"], []) == "sources:website+wikipedia"
-    assert corpus.pca_scope(["website", "osm_description", "wikipedia", "wikivoyage"], []) == "all"
-    assert corpus.pca_scope([], ["fra_Latn"]) == "language:fra_Latn"
-    assert corpus.pca_scope(["wikipedia"], ["fra_Latn"]) is None
-    assert corpus.pca_scope([], ["fra_Latn", "eng_Latn"]) is None
-    assert corpus.pca_scope(["website"], []) is None  # not precomputed in this fixture
-    paris_wiki = {row[0]: row[2] for row in corpus.layers(["wikipedia"], [])}
-    assert paris_wiki[cell(PARIS)] == "#c80000"
-    assert {row[2] for row in corpus.layers(["website"], ["fra_Latn"])} == {None}
+def _pca(corpus, sources=(), languages=(), resolution=None) -> dict:
+    return {row[0]: row[2] for row in corpus.layers(sources, languages, resolution)}
+
+
+def test_the_pca_follows_any_filter_at_every_resolution(corpus, monkeypatch):
+    monkeypatch.setattr(corpus_module, "PLACE_MIN", 1)
+    # Paris's website sentence and Lyon's sit at opposite ends of the first axis: red and black.
+    assert _pca(corpus, ["website"]) == {cell(PARIS): "#ff0000", cell(LYON): "#000000"}
+    assert _pca(corpus, [], ["fra_Latn"]) == {cell(PARIS): "#ff0000", cell(LYON): "#000000"}
+    coarse = _pca(corpus, ["website", "osm_description"], ["fra_Latn"], COARSE)
+    assert coarse == {cell_at(PARIS, COARSE): "#ff0000", cell_at(LYON, COARSE): "#000000"}
+
+
+def test_no_filter_or_every_source_shows_the_pca_of_every_relevant_text(corpus):
+    everything = _pca(corpus)
+    assert everything[cell(PARIS)] == "#ff1000" and everything[cell(LYON)] == "#0000ff"
+    assert _pca(corpus, list(corpus_module.SOURCES)) == everything
+
+
+def test_a_filter_with_fewer_than_two_places_of_enough_sentences_has_no_pca(corpus, monkeypatch):
+    assert set(_pca(corpus, ["website"]).values()) == {None}  # one sampled sentence each, PLACE_MIN is 5
+    monkeypatch.setattr(corpus_module, "PLACE_MIN", 1)
+    assert _pca(corpus, ["wikipedia"]) == {cell(PARIS): None}  # one place: no axis to colour along
 
 
 def test_layers_at_a_coarser_resolution_count_its_own_cells(corpus):

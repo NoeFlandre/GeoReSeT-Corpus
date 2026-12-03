@@ -141,14 +141,32 @@ def test_the_page_has_a_clear_button_that_resets_the_search(explorer):
     ]
 
 
-def test_the_map_state_carries_the_filtered_layers_and_the_pca_label(explorer):
-    state = json.loads(ui.map_value(explorer.corpus, ["wikipedia"], []))
-    assert state["cells"] == [[cell(PARIS), 40, "#c80000", "eng_Latn", "wikipedia"]]
-    assert state["pca_scope"] == "sources:wikipedia" and state["pca_label"] == "Wikipedia"
-    french = json.loads(ui.map_value(explorer.corpus, [], ["fra_Latn"]))
-    assert french["pca_scope"] == "language:fra_Latn" and french["pca_label"] == "French"
-    everything = json.loads(ui.map_value(explorer.corpus))
-    assert everything["pca_scope"] == "all" and everything["pca_label"] == "all sentences"
+def test_the_map_state_carries_the_filtered_layers_and_names_their_pca(explorer):
+    state = json.loads(ui.map_value(explorer.corpus, ["website"], []))
+    paris, lyon = (
+        [cell(PARIS), 70, None, "fra_Latn", "website"],
+        [cell(LYON), 40, None, "fra_Latn", "website"],
+    )
+    assert state["cells"] == [paris, lyon]  # one sampled sentence each: too few for a PCA
+    assert state["pca_label"] == "Website"
+    assert json.loads(ui.map_value(explorer.corpus))["pca_label"] == "all sentences"
+
+
+@pytest.mark.parametrize(
+    ("sources", "languages", "label"),
+    [
+        ([], [], "all sentences"),
+        (["website", "osm_description", "wikipedia", "wikivoyage"], [], "all sentences"),
+        (["wikipedia"], [], "Wikipedia"),
+        (["website", "wikipedia"], [], "Website and Wikipedia"),
+        (["website", "wikipedia", "wikivoyage"], [], "Website, Wikipedia and Wikivoyage"),
+        ([], ["fra_Latn"], "French"),
+        ([], ["fra_Latn", "eng_Latn"], "French and English"),
+        (["wikipedia"], ["fra_Latn"], "Wikipedia, in French"),
+    ],
+)
+def test_the_pca_is_named_for_its_sources_and_languages(sources, languages, label):
+    assert ui.pca_label(sources, languages) == label
 
 
 def test_changing_a_filter_redraws_the_map_even_without_a_search(explorer):
@@ -170,26 +188,9 @@ def test_the_header_counts_only_what_the_filters_keep(explorer):
     assert "No sentence here matches these filters" in panel and json.loads(world)["selected"] == cell(LYON)
 
 
-def test_several_sources_colour_by_their_own_pca_and_say_so(explorer):
-    state = json.loads(ui.map_value(explorer.corpus, ["website", "wikipedia"], []))
-    assert state["pca_scope"] == "sources:website+wikipedia"
-    assert state["pca_label"] == "Website and Wikipedia"
-
-
-def test_several_languages_have_no_pca_to_show(explorer):
-    state = json.loads(ui.map_value(explorer.corpus, [], ["fra_Latn", "eng_Latn"]))
-    assert state["pca_scope"] is None and state["pca_label"] is None
-    assert {c[2] for c in state["cells"]} == {None}
-
-
 def test_similar_places_are_only_those_the_filters_keep(explorer):
     world, _ = explorer.similar(cell(PARIS), ["wikipedia"], [])
     assert json.loads(world)["similar"] == []
-
-
-def test_a_scope_is_named_for_each_count_of_sources(explorer):
-    assert ui._scope_label("sources:wikipedia") == "Wikipedia"
-    assert ui._scope_label("sources:website+wikipedia+wikivoyage") == "Website, Wikipedia and Wikivoyage"
 
 
 def test_surprise_with_no_place_in_the_filters_says_so(explorer):
