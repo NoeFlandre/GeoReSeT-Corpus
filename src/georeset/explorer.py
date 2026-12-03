@@ -247,22 +247,35 @@ def full_means(
         if found.height == 0:
             continue
         vectors = np.asarray(found["vector"].to_list(), dtype=np.float32)
-        places_of = found.select("lat", "lon").to_numpy()
-        unique, where = np.unique(places_of, axis=0, return_inverse=True)
+        unique, where = np.unique(found.select("lat", "lon").to_numpy(), axis=0, return_inverse=True)
         for r in resolutions:
-            cells_of = np.array([h3.latlng_to_cell(lat, lon, r) for lat, lon in unique])[where.ravel()]
-            order = np.argsort(cells_of, kind="stable")
-            names, starts, sizes = np.unique(cells_of[order], return_index=True, return_counts=True)
-            block = np.add.reduceat(vectors[order], starts, axis=0)
-            for name, total, size in zip(names, block, sizes, strict=True):
-                sums[r][name] = sums[r].get(name, 0) + total
-                counts[r][name] = counts[r].get(name, 0) + int(size)
-    out = {}
-    for r in resolutions:
-        kept = [cell for cell, n in counts[r].items() if n >= PLACE_MIN]
-        means = np.stack([sums[r][cell] / counts[r][cell] for cell in kept]) if kept else np.zeros((0, 0))
-        out[r] = (kept, means.astype(np.float32))
-    return out
+            _accumulate(sums[r], counts[r], _cells_at(unique, r)[where.ravel()], vectors)
+    return {r: _means(sums[r], counts[r]) for r in resolutions}
+
+
+def _cells_at(places: np.ndarray, resolution: int) -> np.ndarray:
+    """The H3 cell of each (lat, lon) row at ``resolution``."""
+    return np.array([h3.latlng_to_cell(lat, lon, resolution) for lat, lon in places])
+
+
+def _accumulate(
+    sums: dict[str, np.ndarray], counts: dict[str, int], cells_of: np.ndarray, vectors: np.ndarray
+) -> None:
+    """Add each cell's vectors of one shard to its running sum and count."""
+    order = np.argsort(cells_of, kind="stable")
+    names, starts, sizes = np.unique(cells_of[order], return_index=True, return_counts=True)
+    block = np.add.reduceat(vectors[order], starts, axis=0)
+    for name, total, size in zip(names, block, sizes, strict=True):
+        sums[name] = sums.get(name, 0) + total
+        counts[name] = counts.get(name, 0) + int(size)
+
+
+def _means(sums: dict[str, np.ndarray], counts: dict[str, int]) -> tuple[list[str], np.ndarray]:
+    """The mean of each cell with at least ``PLACE_MIN`` texts."""
+    kept = [cell for cell, n in counts.items() if n >= PLACE_MIN]
+    if not kept:
+        return kept, np.zeros((0, 0), np.float32)
+    return kept, np.stack([sums[cell] / counts[cell] for cell in kept]).astype(np.float32)
 
 
 def full_places(
