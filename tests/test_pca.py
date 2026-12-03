@@ -84,18 +84,6 @@ def test_sentence_shards_line_up_both_folders(tmp_path):
     assert pl.read_parquet(translated[0])["lat"].to_list() == [2.0]
 
 
-def test_finalize_merges_tags_v2_5_then_deletes_the_bucket(monkeypatch):
-    calls = []
-    monkeypatch.setattr(pca.hub, "release", lambda repo, n, name: calls.append(("release", repo, n, name)))
-
-    class Bucket:
-        def remove(self):
-            calls.append(("remove",))
-
-    pca.finalize(9, Bucket())
-    assert calls == [("release", pca.REPO, 9, "v2.5"), ("remove",)]
-
-
 def test_fetch_themes_brings_each_corpus_outputs_back(tmp_path, monkeypatch):
     calls = []
 

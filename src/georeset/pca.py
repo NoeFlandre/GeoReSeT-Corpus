@@ -5,7 +5,7 @@ compute   (CPU job) release ``RELEASE``: the relevant sentences placed by the SH
           (``text_sha256``) and ``embeddings_en`` (``text_en_sha256``); translations failing a check of
           ``translation_drop.DROPPED_FLAGS`` are left out; ``themes.compute`` for both maps, into the bucket
 propose   (CPU job) the release's card with the two maps, its figures, and a pull request on the dataset
-          with only the figures and the card; ``finalize`` merges, tags ``NEXT_RELEASE``, empties the bucket
+          with only the figures and the card; ``pca-finalize`` merges, tags ``NEXT_RELEASE``, drops the bucket
 """
 
 from pathlib import Path
@@ -15,16 +15,15 @@ import polars as pl
 from georeset import hub
 from georeset.build import release
 from georeset.build.pipeline import Layout
+from georeset.build.release import REPO
 from georeset.embed_queue import KEY_COLUMN
 from georeset.label import attach
 from georeset.label.text import sha256_text
-from georeset.publish import report, themes
+from georeset.publish import report, stats, themes
 from georeset.translate.store import Bucket
 from georeset.translation_drop import flagged
 
 BUCKET = "NoeFlandre/georeset-pca"
-REPO = release.REPO
-CODE_URL = "https://github.com/NoeFlandre/GeoReSeT-Corpus"
 RELEASE, NEXT_RELEASE = "v2.4", "v2.5"
 ENGLISH_LANGUAGE = "eng_Latn"
 PR_TITLE = "Principal components maps rebuilt on the text-keyed vectors"
@@ -33,12 +32,15 @@ KEPT_ON_PR = ("assets", "README.md")  # the others are the release's, unchanged
 PLACE = ("language", "lat", "lon")
 
 
+def _hashed(texts: pl.Series) -> pl.Series:
+    """The SHA-256 of each text, as ``id``: the key of its vector."""
+    return pl.Series("id", [sha256_text(text) for text in texts.to_list()], dtype=pl.String)
+
+
 def originals(data: pl.LazyFrame) -> pl.DataFrame:
     """The relevant sentences, one row per distinct text: the SHA-256 of its text as ``id``, and its place."""
-    rows = data.filter(pl.col("landuse")).select("id", "text", *PLACE).collect(engine="streaming")
-    first = rows.sort("id").unique("text", keep="first", maintain_order=True)
-    keys = pl.Series("id", [sha256_text(text) for text in first["text"].to_list()], dtype=pl.String)
-    return first.select(keys, *PLACE)
+    first = stats.landuse_sentences(data).collect(engine="streaming")
+    return first.select(_hashed(first["text"]), *PLACE)
 
 
 def translations(data: pl.LazyFrame) -> pl.DataFrame:
@@ -47,8 +49,7 @@ def translations(data: pl.LazyFrame) -> pl.DataFrame:
     rows = data.filter(pl.col("landuse") & (pl.col("translation") == "nllb") & ~flagged())
     rows = rows.select("id", "text_en", "lat", "lon").sort("id")
     first = rows.unique("text_en", keep="first", maintain_order=True).collect(engine="streaming")
-    keys = pl.Series("id", [sha256_text(text) for text in first["text_en"].to_list()], dtype=pl.String)
-    return first.select(keys, language=pl.lit(ENGLISH_LANGUAGE), lat="lat", lon="lon")
+    return first.select(_hashed(first["text_en"]), language=pl.lit(ENGLISH_LANGUAGE), lat="lat", lon="lon")
 
 
 def aligned(places: pl.DataFrame, vectors: list[Path], out: Path) -> list[Path]:
@@ -94,7 +95,7 @@ def compute(scratch: Path, work: Path, bucket: Bucket) -> None:  # pragma: no co
     folder = scratch / "release"
     patterns = ["data/*", f"labels/{attach.CURRENT}/decisions.parquet", "embeddings/*", "embeddings_en/*"]
     hub.snapshot(REPO, rev, folder, patterns)
-    data = attach.landuse(pl.scan_parquet(folder / "data" / "*" / "*" / "*.parquet"), folder)
+    data = attach.corpus(folder)
     landuse, translated = sentence_shards(data, folder, scratch)
     for name, sentences, vectors, languages in pools(landuse, translated, folder):
         themes.compute(sentences, vectors, work, themes.CORPORA[name], languages=languages)
@@ -114,12 +115,6 @@ def propose(out: Path, work: Path, bucket: Bucket) -> str:  # pragma: no cover (
     # The release, with the folders the card counts (vectors, decisions) and the context its card keeps.
     release.fetch_release(out, work, RELEASE, ("embeddings", "embeddings_en", f"labels/{attach.CURRENT}"))
     fetch_themes(work, bucket)
-    report.build_card(Layout(work, out), REPO, CODE_URL)
+    report.build_card(Layout(work, out), REPO)
     drop = [path.name for path in out.iterdir() if path.name not in KEPT_ON_PR]
     return hub.propose(out, REPO, PR_TITLE, drop)
-
-
-def finalize(number: int, bucket: Bucket) -> None:
-    """Merge the reviewed pull request, tag the release, delete the bucket."""
-    hub.release(REPO, number, NEXT_RELEASE)
-    bucket.remove()

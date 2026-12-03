@@ -44,7 +44,6 @@ def test_claim_moves_one_item_into_the_job_then_none_is_left(queue):
     assert first == queue.claims / "7" / "embeddings__orig-00000.parquet" and first.exists()
     assert queue.claim("8") == queue.claims / "8" / "embeddings__orig-00001.parquet"
     assert queue.claim("9") is None
-    assert queue.remaining() == 2
 
 
 def test_claim_skips_an_item_another_job_took_first(queue, monkeypatch):
@@ -107,7 +106,7 @@ def test_work_embeds_items_while_the_budget_allows(queue):
     assert embed_queue.work(queue, "7", ones, budget_s=0, clock=lambda: 0.0) == 0
     assert embed_queue.work(queue, "7", ones, budget_s=10, clock=lambda: 0.0) == 2
     assert (queue.outbox / "embeddings" / "train-orig-00001.parquet").exists()
-    assert queue.remaining() == 0
+    assert not list(queue.items.glob("*")) and not list(queue.claims.rglob("*.parquet"))
 
 
 def test_work_stops_when_the_queue_is_empty_even_with_budget(queue):

@@ -34,12 +34,12 @@ from huggingface_hub import (
 )
 
 from georeset import embed_queue, embedding, hub
+from georeset.build.release import REPO
 from georeset.embed_queue import KEY_COLUMN, Queue
-from georeset.label import attach, gemma_round
+from georeset.label import attach
 from georeset.label.text import sha256_text
 from georeset.publish import themes
 
-REPO = "NoeFlandre/GeoReSeT-Corpus"
 BASE = "v2.3"  # the release the plan reads
 TAG = "v2.4"
 PR_TITLE = "Add the vectors of the relevant sentences that had none: embeddings and embeddings_en"
@@ -250,13 +250,13 @@ def plan(queue: Queue, remote, title: str = PR_TITLE) -> dict:
         return read_plan(queue)
     rel = relevant(
         pl.DataFrame(remote.read(f"labels/{attach.CURRENT}/decisions.parquet", DECISIONS)),
-        pl.DataFrame(remote.read(f"labels/{gemma_round.ROUND}/decisions.parquet", DECISIONS)),
+        pl.DataFrame(remote.read(f"labels/{attach.GEMMA}/decisions.parquet", DECISIONS)),
     )
     have = {track: stored(remote, folder) for track, folder in FOLDERS.items()}
     first = remote.read(remote.files("embeddings")[0], ["text_sha256", "vector"], rows=CANARY_ROWS)
     parts, found = _gather(remote, rel, have, first["text_sha256"].to_pylist())
     canary = canary_rows(
-        remote,
+        first,
         pl.DataFrame(
             {"text_sha256": list(found), "text": list(found.values())},
             schema={"text_sha256": pl.String, "text": pl.String},
@@ -271,9 +271,8 @@ def plan(queue: Queue, remote, title: str = PR_TITLE) -> dict:
     return summary
 
 
-def canary_rows(remote, texts: pl.DataFrame) -> pa.Table:
-    """Relevant texts with the vectors stored for them, from the first file of ``embeddings``."""
-    first = remote.read(remote.files("embeddings")[0], ["text_sha256", "vector"], rows=CANARY_ROWS)
+def canary_rows(first: pa.Table, texts: pl.DataFrame) -> pa.Table:
+    """Relevant texts with the vectors stored for them in ``first``, the first rows of ``embeddings``."""
     keys = first["text_sha256"].to_pylist()
     found = texts.filter(pl.col("text_sha256").is_in(keys)).unique(
         "text_sha256", keep="first", maintain_order=True
@@ -310,23 +309,28 @@ def work(queue: Queue, job: str, model_path: str, minutes: float) -> int:
     return embed_queue.work(queue, job, embedding.encoder("bfloat16", model_path), minutes * 60)
 
 
-def commit(queue: Queue, api: HfApi, pr: int, limit: int = COMMIT_FILES) -> int:
-    """One commit of finished vectors to the pull request; their outbox files go once it is in."""
-    files = queue.committable(limit)
-    if not files:
-        return 0
-    operations = [CommitOperationAdd(path_in_repo=queue.hub_path(f), path_or_fileobj=f) for f in files]
+def commit_to_pr(api: HfApi, pr: int, operations: list, message: str) -> None:
+    """One commit of ``operations`` to pull request ``pr``, asked again while the Hub refuses."""
     retry(
         lambda: api.create_commit(
             REPO,
             operations=operations,
             repo_type="dataset",
             revision=f"refs/pr/{pr}",
-            commit_message=f"Embeddings: {len(files)} files",
+            commit_message=message,
         ),
         tries=6,
         wait_s=60,
     )
+
+
+def commit(queue: Queue, api: HfApi, pr: int, limit: int = COMMIT_FILES) -> int:
+    """One commit of finished vectors to the pull request; their outbox files go once it is in."""
+    files = queue.committable(limit)
+    if not files:
+        return 0
+    operations = [CommitOperationAdd(path_in_repo=queue.hub_path(f), path_or_fileobj=f) for f in files]
+    commit_to_pr(api, pr, operations, f"Embeddings: {len(files)} files")
     for f in files:
         f.unlink()
     return len(files)
@@ -411,17 +415,7 @@ def tidy(api: HfApi, pr: int, paths: list[str], limit: int = COMMIT_FILES) -> in
         batch = renames[start : start + limit]
         copies = [CommitOperationCopy(src_path_in_repo=src, path_in_repo=dst) for src, dst in batch]
         operations = [*copies, *(CommitOperationDelete(path_in_repo=src) for src, _ in batch)]
-        retry(
-            lambda operations=operations: api.create_commit(
-                REPO,
-                operations=operations,
-                repo_type="dataset",
-                revision=f"refs/pr/{pr}",
-                commit_message=f"Embeddings: {len(operations) // 2} files renamed",
-            ),
-            tries=6,
-            wait_s=60,
-        )
+        commit_to_pr(api, pr, operations, f"Embeddings: {len(batch)} files renamed")
     return len(renames)
 
 

@@ -4,8 +4,8 @@ from pathlib import Path
 
 import polars as pl
 
-from georeset.normalize.osm import geojson_to_wkb, polygon_id, primary_tag
-from georeset.sources.base import Source, Staged, attach_text, finish_sentences
+from georeset.normalize.osm import polygon_id
+from georeset.sources.base import Source, Staged, attach_text, finish_sentences, geojson_polygons
 
 FIELDS = ("website", "contact_website")
 
@@ -18,17 +18,6 @@ def files(stem: str) -> dict[str, str]:
 
 
 LABEL_COLUMNS = ["polygon_id", "field", "sentence_index", "decision", "failure_reason", "language"]
-POLYGON_COLUMNS = [
-    "polygon_id",
-    "osm_type",
-    "osm_id",
-    "name",
-    "tags",
-    "lat",
-    "lon",
-    "area_m2",
-    "geometry",
-]
 
 
 def _docs(path: Path) -> pl.DataFrame:
@@ -80,21 +69,11 @@ def _sentences(docs: pl.DataFrame, labels: pl.DataFrame) -> pl.DataFrame:
 
 
 def transform(paths: dict[str, Path]) -> Staged:
-    polygons = pl.read_parquet(paths["polygons"], columns=POLYGON_COLUMNS)  # pragma: no mutate (speed)
-    polygons = polygons.with_columns(polygon_id=polygon_id(pl.col("osm_type"), pl.col("osm_id")))
     labels = pl.read_parquet(paths["labels"], columns=LABEL_COLUMNS)  # pragma: no mutate (speed)
     labels = labels.rename({"decision": "label"})
     docs = _docs(paths["polygons"])
     return Staged(
-        polygons=polygons.select(
-            "polygon_id",
-            "name",
-            osm_tag=primary_tag(pl.col("tags")),
-            lat="lat",
-            lon="lon",
-            area_m2="area_m2",
-            geometry=geojson_to_wkb(polygons["geometry"]),
-        ),
+        polygons=geojson_polygons(paths["polygons"]),
         links=docs.select(doc_key="url", polygon_id="polygon_id").unique(),
         sentences=finish_sentences(_sentences(docs, labels), "glotlid"),
     )

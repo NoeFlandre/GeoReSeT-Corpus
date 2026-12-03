@@ -40,8 +40,6 @@ def test_h3_cells_and_parents():
     assert cells.tolist() == [
         h3.str_to_int(h3.latlng_to_cell(a, o, geo.CELL_RESOLUTION)) for a, o in zip(lat, lon, strict=True)
     ]
-    parents = geo.h3_parents(cells, 3)
-    assert parents.tolist() == [h3_int.cell_to_parent(int(c), 3) for c in cells]
 
 
 def test_equal_earth():

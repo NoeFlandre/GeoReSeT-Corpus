@@ -7,16 +7,21 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 import pytest
 
-from georeset.publish import card, geo, themes
+from georeset.publish import card, geo, stats, themes
 
 # Five places, far apart, each with its own direction in a 4-d embedding space.
 PLACES = [(48.8, 2.3), (-33.9, 18.4), (35.7, 139.7), (40.7, -74.0), (-22.9, -43.2)]
 LANGUAGES = ["fra_Latn", "afr_Latn", "jpn_Jpan", "eng_Latn", "por_Latn"]
 
 
-def _shards(n: int) -> card.Corpus:
-    """LANDUSE cut into ``n`` shards."""
-    return replace(themes.LANDUSE, shards=n)
+def _write_sentences(data: pl.LazyFrame, out, shards: int) -> int:
+    """The distinct relevant texts (``id``, ``text``, ``language``, ``lat``, ``lon``) in ``shards`` files."""
+    rows = stats.landuse_sentences(data).collect()
+    out.mkdir(parents=True, exist_ok=True)
+    size = -(-rows.height // shards)
+    for i in range(shards):
+        rows.slice(i * size, size).write_parquet(out / themes.shard_name(i, shards))
+    return rows.height
 
 
 def _data(per_place: int) -> pl.LazyFrame:
@@ -49,7 +54,7 @@ def _embed(sentences, out):
 
 @pytest.fixture
 def computed(tmp_path, monkeypatch):
-    n = themes.write_sentences(_data(12), tmp_path / "sentences", _shards(3))
+    n = _write_sentences(_data(12), tmp_path / "sentences", 3)
     sentences = sorted((tmp_path / "sentences").glob("*.parquet"))
     embeddings = _embed(sentences, tmp_path / "embeddings")
     corpus = replace(themes.LANDUSE, min_texts=10)
@@ -57,10 +62,8 @@ def computed(tmp_path, monkeypatch):
     return n, out, tmp_path
 
 
-def test_write_sentences_shards_distinct_relevant_rows(tmp_path):
-    n = themes.write_sentences(_data(12), tmp_path, _shards(4))
-    assert themes.write_sentences(_data(2), tmp_path / "all") == 10
-    assert len(list((tmp_path / "all").glob("*.parquet"))) == themes.LANDUSE.shards
+def test_landuse_sentences_are_the_distinct_relevant_rows(tmp_path):
+    n = _write_sentences(_data(12), tmp_path, 4)
     assert n == 60
     names = sorted(p.name for p in tmp_path.glob("*.parquet"))
     assert names == [themes.shard_name(i, 4) for i in range(4)]
@@ -73,7 +76,7 @@ def test_write_sentences_shards_distinct_relevant_rows(tmp_path):
 
 
 def test_read_vectors(tmp_path):
-    themes.write_sentences(_data(2), tmp_path / "s", _shards(1))
+    _write_sentences(_data(2), tmp_path / "s", 1)
     (path,) = _embed(sorted((tmp_path / "s").glob("*.parquet")), tmp_path / "e")
     ids, vectors = themes.read_vectors(str(path))
     assert ids.to_list() == pl.read_parquet(path)["id"].to_list()
@@ -94,7 +97,7 @@ def test_compute(computed):
 
 
 def test_compute_rejects_mismatched_shards(tmp_path):
-    themes.write_sentences(_data(2), tmp_path / "s", _shards(2))
+    _write_sentences(_data(2), tmp_path / "s", 2)
     sentences = sorted((tmp_path / "s").glob("*.parquet"))
     embeddings = _embed(sentences, tmp_path / "e")
     with pytest.raises(ValueError, match="row for row"):
@@ -127,7 +130,7 @@ def test_render_names_files_by_corpus(computed):
 
 
 def test_pairs_keep_only_one_language_with_its_vectors(tmp_path):
-    themes.write_sentences(_data(4), tmp_path / "s", _shards(2))
+    _write_sentences(_data(4), tmp_path / "s", 2)
     sentences = sorted((tmp_path / "s").glob("*.parquet"))
     embeddings = _embed(sentences, tmp_path / "e")
     pairs = list(themes._pairs(sentences, embeddings, ["eng_Latn"] * len(sentences)))

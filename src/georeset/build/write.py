@@ -78,14 +78,3 @@ def write_stream(
     shutil.rmtree(out, ignore_errors=True)
     tmp.rename(out)
     return sorted(out.iterdir())
-
-
-def write_shards(
-    df: pl.DataFrame,
-    out: Path,
-    rows_per_shard: int,
-    row_group_size: int = ROW_GROUP_SIZE,
-    geometry: str | None = None,
-) -> list[Path]:
-    """Replace ``out`` with ``df`` split into shards; returns the shard paths."""
-    return write_stream([df], df.height, out, rows_per_shard, row_group_size, geometry)

@@ -10,8 +10,6 @@ from collections.abc import Callable
 from typing import Any
 
 CHAT_TEMPLATE_KWARGS: dict[str, Any] = {"enable_thinking": False}
-# Gemma 4 thinks when the template is given enable_thinking (the system token <|think|> is added).
-GEMMA_CHAT_TEMPLATE_KWARGS: dict[str, Any] = {"enable_thinking": True}
 SENTINEL = "\x00LUF_PROMPT\x00"
 BATCH = 4096
 
@@ -22,12 +20,12 @@ def _tokenizer(model_id: str, revision: str) -> Any:
     return AutoTokenizer.from_pretrained(model_id, revision=revision)
 
 
-def _render(tokenizer: Any, prompt: str, kwargs: dict[str, Any]) -> str:
+def _render(tokenizer: Any, prompt: str) -> str:
     return tokenizer.apply_chat_template(
         [{"role": "user", "content": prompt}],
         tokenize=False,
         add_generation_prompt=True,
-        **kwargs,
+        **CHAT_TEMPLATE_KWARGS,
     )
 
 
@@ -39,12 +37,10 @@ def split_template(rendered: str) -> tuple[str, str]:
     return prefix, suffix
 
 
-def chat_encoder(
-    model_id: str, revision: str, kwargs: dict[str, Any] = CHAT_TEMPLATE_KWARGS
-) -> Callable[[list[str]], list[list[int]]]:
-    """Batch encoder: prompts -> token ids, rendered with the template ``kwargs`` (LFM: thinking off)."""
+def chat_encoder(model_id: str, revision: str) -> Callable[[list[str]], list[list[int]]]:
+    """Batch encoder: prompts -> token ids, rendered with the benchmark's template kwargs (thinking off)."""
     tokenizer = _tokenizer(model_id, revision)
-    prefix, suffix = split_template(_render(tokenizer, SENTINEL, kwargs))
+    prefix, suffix = split_template(_render(tokenizer, SENTINEL))
 
     def encode(prompts: list[str]) -> list[list[int]]:
         out: list[list[int]] = []

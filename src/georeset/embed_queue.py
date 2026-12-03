@@ -83,10 +83,6 @@ class Queue:
         """Where a file of the outbox goes on the Hub: its path under the outbox."""
         return str(file.relative_to(self.outbox))
 
-    def remaining(self) -> int:
-        """Items not yet finished: waiting in ``items`` or claimed."""
-        return len(list(self.items.glob("*.parquet"))) + len(list(self.claims.rglob("*.parquet")))
-
 
 def item_name(folder: str, part: str) -> str:
     """The file name of a work item; its vectors are written to the same name under the outbox folder."""
@@ -114,12 +110,8 @@ def work(
     queue: Queue, job: str, encode: Encode, budget_s: float, clock: Callable[[], float] = time.time
 ) -> int:
     """Claim and embed items while the time budget allows; returns how many were finished."""
-    start, longest, done = clock(), 0.0, 0
-    while workqueue.may_start(clock() - start, longest, budget_s):
-        claim = queue.claim(job)
-        if claim is None:
-            break
-        began = clock()
+
+    def process(claim: Path, began: float) -> None:
         queue.finish(claim, embed_item(encode, pl.read_parquet(claim)))
-        longest, done = max(longest, clock() - began), done + 1
-    return done
+
+    return workqueue.drain(lambda: queue.claim(job), process, budget_s, clock)

@@ -9,11 +9,11 @@ from georeset.publish import report
 def test_build_card(layout):
     build_all(layout)
     (layout.work / "revisions.json").write_text(json.dumps({"me/up": "abcdef123"}))
-    readme = report.build_card(layout, "me/data", "https://github.com/me/code")
+    readme = report.build_card(layout, "me/data")
     assert readme == layout.out / "README.md"
     text = readme.read_text()
     assert 'load_dataset("me/data"' in text
-    assert "Code: https://github.com/me/code" in text
+    assert f"Code: {report.CODE_URL}" in text
     assert DatasetCard(text).data.pretty_name == "GeoReSeT Corpus"
     assert "**4 sentences in 2 languages, tied to 3 OpenStreetMap polygons in 2 regions" in text
     for name in ["map.png", *report.SENTENCE_MAPS]:
@@ -27,7 +27,7 @@ def test_build_card(layout):
 def test_plain_card_uses_plain_hero(layout):
     build_all(layout)
     (layout.work / "revisions.json").write_text(json.dumps({"me/up": "abcdef123"}))
-    report.build_card(layout, "me/data", "https://github.com/me/code")
+    report.build_card(layout, "me/data")
     assert (layout.out / "assets" / "hero.png").read_bytes() == report.HERO.read_bytes()
 
 
@@ -126,7 +126,7 @@ def test_build_card_adds_the_eunis_labels(layout):
     pl.DataFrame({"polygon_id": ["way/1"], "max_eunis_share_code": ["T1"]}).write_parquet(
         layout.out / "polygons" / "eunis" / "train-0.parquet"
     )
-    text = report.build_card(layout, "me/data", "https://github.com/me/code").read_text()
+    text = report.build_card(layout, "me/data").read_text()
     assert "## EUNIS labels" in text
     assert "1 of the 3 polygons have one" in text
 
@@ -153,5 +153,5 @@ def test_build_card_adds_the_english_vectors(layout):
     (layout.work / "revisions.json").write_text(json.dumps({"me/up": "abcdef123"}))
     (layout.out / "embeddings_en").mkdir(parents=True)
     pl.DataFrame({"id": ["a"]}).write_parquet(layout.out / "embeddings_en" / "train-0.parquet")
-    text = report.build_card(layout, "me/data", "https://github.com/me/code").read_text()
+    text = report.build_card(layout, "me/data").read_text()
     assert "7. **Embeddings of the English translations.** The 1 distinct" in text

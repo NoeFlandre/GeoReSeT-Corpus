@@ -8,7 +8,8 @@ import typer
 from huggingface_hub import HfApi
 
 from georeset import embed_missing, embedding, explorer, hub, pca, translation_drop
-from georeset.build import pipeline, stage
+from georeset.build import pipeline, release, stage
+from georeset.build.release import REPO
 from georeset.embed_queue import Queue
 from georeset.label import attach
 from georeset.label import jobs as labelling
@@ -18,8 +19,6 @@ from georeset.translate import jobs as translation
 from georeset.translate.store import Bucket
 
 SOURCES = (website.SOURCE, description.SOURCE, wiki.SOURCE)
-REPO_ID = "NoeFlandre/GeoReSeT-Corpus"
-CODE_URL = "https://github.com/NoeFlandre/GeoReSeT-Corpus"
 
 app = typer.Typer(no_args_is_help=True, add_completion=False)
 Work = Annotated[Path, typer.Option(help="Scratch directory for staged data.")]
@@ -29,9 +28,9 @@ Downloads = Annotated[int, typer.Option(help="Parallel downloads.")]
 Regions = Annotated[list[str] | None, typer.Option("--region", help="Geofabrik stems; default: all.")]
 
 
-def _echo_card(work: Path, out: Path, repo: str = REPO_ID) -> None:
+def _echo_card(work: Path, out: Path, repo: str = REPO) -> None:
     """Write the dataset card of ``out`` for ``repo``, and print its path."""
-    typer.echo(report.build_card(pipeline.Layout(work, out), repo, CODE_URL))
+    typer.echo(report.build_card(pipeline.Layout(work, out), repo))
 
 
 def _stems(regions: list[str] | None) -> list[str]:
@@ -70,7 +69,7 @@ def shards(work: Work = Path("work"), out: Out = Path("out"), workers: Workers =
 
 
 @app.command("card")
-def card_cmd(work: Work = Path("work"), out: Out = Path("out"), repo: str = REPO_ID) -> None:
+def card_cmd(work: Work = Path("work"), out: Out = Path("out"), repo: str = REPO) -> None:
     """Compute stats and figures, write README.md."""
     _echo_card(work, out, repo)
 
@@ -78,7 +77,7 @@ def card_cmd(work: Work = Path("work"), out: Out = Path("out"), repo: str = REPO
 @app.command()
 def publish(
     out: Out = Path("out"),
-    repo: str = REPO_ID,
+    repo: str = REPO,
     private: Annotated[bool, typer.Option(help="Create the repo private.")] = False,
 ) -> None:
     """Upload the dataset to the Hugging Face Hub."""
@@ -154,7 +153,7 @@ def translate_upload_model(folder: Path) -> None:
 @app.command("translate-finalize")
 def translate_finalize(pr: Annotated[int, typer.Option(help="Number of the reviewed pull request.")]) -> None:
     """Merge the translations' pull request, tag v1.1, delete the bucket."""
-    translation.finalize(pr, Bucket())
+    release.finalize(pr, translation.NEXT_RELEASE, Bucket())
 
 
 @app.command("embed-plan")
@@ -194,7 +193,7 @@ def embed_assemble(
 @app.command("embed-finalize")
 def embed_finalize(pr: Annotated[int, typer.Option(help="Number of the reviewed pull request.")]) -> None:
     """Merge the English vectors' pull request, tag v1.3, delete the bucket."""
-    embedding.finalize(pr, Bucket(embedding.BUCKET))
+    release.finalize(pr, embedding.NEXT_RELEASE, Bucket(embedding.BUCKET))
 
 
 QueueDir = Annotated[Path, typer.Option(help="The site's queue of the embedding jobs, on NFS.")]
@@ -319,7 +318,7 @@ def pca_propose(
 @app.command("pca-finalize")
 def pca_finalize(pr: Annotated[int, typer.Option(help="Number of the reviewed pull request.")]) -> None:
     """Merge the PCA pull request, tag v1.7, delete the bucket."""
-    pca.finalize(pr, Bucket(pca.BUCKET))
+    release.finalize(pr, pca.NEXT_RELEASE, Bucket(pca.BUCKET))
 
 
 LabelBucket = Annotated[str, typer.Option(help="Private bucket of one labelling check.")]
@@ -362,9 +361,9 @@ def explorer_build(
     target: Annotated[int, typer.Option(help="Sentences in the sample.")] = explorer.SAMPLE,
 ) -> None:
     """Download a release and write the explorer Space's data: cells, sample, index, manifest (CPU job)."""
-    revision = hub.revision_of(REPO_ID, release)
+    revision = hub.revision_of(REPO, release)
     patterns = ["data/*", "embeddings/*", "embeddings_en/*", f"labels/{attach.CURRENT}/decisions.parquet"]
-    hub.snapshot(REPO_ID, revision, scratch, patterns)
+    hub.snapshot(REPO, revision, scratch, patterns)
     typer.echo(json.dumps(explorer.build(scratch, out, revision, target), indent=1))
 
 

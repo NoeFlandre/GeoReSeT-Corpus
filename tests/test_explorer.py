@@ -147,7 +147,7 @@ def test_search_finds_each_sentence_by_either_vector_and_reports_its_row(release
     row = sample["id"].to_list().index("c2")
     for kind in (explorer.TEXT, explorer.ENGLISH):
         _, found = index.search(_vector("c2", kind)[None].astype(np.float32), 1)
-        assert explorer.row_of(found[0, 0]) == row
+        assert found[0, 0] // 2 == row
 
 
 def test_build_writes_the_space_data_and_its_manifest(release, tmp_path):

@@ -65,7 +65,7 @@ folder without touching the first. The label-free folders stay at the top: `data
 A row's label is its `decision` in a round, joined on `id`. The build works in 16 buckets (the first hex digit of
 `text_sha256`) and publishes decisions as one file and generations in four shards.
 Round 1 is the corpus's original labels, with their raw outputs from the three filter repositories.
-`label.attach.landuse` gives any pipeline the relevant flag: the release's `landuse` column before v2.0, the current
+`label.attach.corpus` gives any pipeline the rows with their relevant flag: the release's `landuse` column before v2.0, the current
 round's `yes` decisions from v2.0 on.
 
 Round 1 was built once (v2.0); the code that joined the corpus to the generations and migrated `data/` is kept

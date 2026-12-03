@@ -110,14 +110,6 @@ def test_propose_leaves_polygons_out(tmp_path, monkeypatch):
     assert seen == [(tmp_path, jobs.REPO, jobs.PR_TITLE, ("polygons",))]
 
 
-def test_finalize_merges_tags_then_deletes_the_bucket(bucket, monkeypatch):
-    calls = []
-    monkeypatch.setattr(jobs.hub, "release", lambda repo, n, name: calls.append(("release", repo, n, name)))
-    jobs.finalize(4, bucket)
-    assert calls == [("release", jobs.REPO, 4, "v1.1")]
-    assert bucket.calls == [("remove",)]
-
-
 def test_plan_unit_paths_and_report(bucket, tmp_path, monkeypatch):
     seen = {"dest": [], "rows": [], "write": []}
 

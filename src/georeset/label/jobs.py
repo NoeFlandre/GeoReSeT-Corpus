@@ -17,6 +17,7 @@ from typing import Any
 import polars as pl
 from huggingface_hub import HfApi, hf_hub_download
 
+from georeset.build.release import REPO
 from georeset.label import config, prompt, tokenizer, worker
 from georeset.label.engine import SGLangEngine
 from georeset.label.parse import parse_generation
@@ -24,7 +25,6 @@ from georeset.label.records import Generation
 from georeset.label.text import sha256_text
 from georeset.translate.store import Bucket
 
-REPO = "NoeFlandre/GeoReSeT-Corpus"
 SAMPLE = "work/sample.parquet"  # id, text_sha256, landuse of every sampled row
 TEXTS = "work/texts.parquet"  # text_sha256, text, input_ids of every distinct sampled text
 RESULTS = "results/texts.parquet"  # one generation per distinct text, with its decision

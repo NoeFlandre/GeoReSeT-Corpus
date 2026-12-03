@@ -4,15 +4,14 @@ from pathlib import Path
 
 import polars as pl
 
-from georeset.normalize.osm import geojson_to_wkb, polygon_id, primary_tag
-from georeset.sources.base import SENTENCE_SCHEMA, Source, Staged, finish_sentences
+from georeset.normalize.osm import polygon_id
+from georeset.sources.base import SENTENCE_SCHEMA, Source, Staged, finish_sentences, geojson_polygons
 
 PROJECTS = ("wikipedia", "wikivoyage")
 # Rows made only of [...] segments: section edit links ("[ edit | edit source ]") and citation crumbs.
 BRACKETS_ONLY = r"^\s*(\[[^\[\]]{1,80}\]\s*)+$"
 SENTENCE_COLUMNS = ["sentence_id", "document_id", "section_index", "sentence_index", "text"]
 LABEL_COLUMNS = ["sentence_id", "decision", "failure_reason", "language"]
-POLYGON_COLUMNS = ["osm_type", "osm_id", "name", "tags", "lat", "lon", "area_m2", "geometry"]
 LINK_COLUMNS = ["osm_type", "osm_id", "document_id"]
 
 
@@ -62,19 +61,10 @@ def _project_sentences(paths: dict[str, Path], project: str) -> pl.DataFrame:
 
 
 def transform(paths: dict[str, Path]) -> Staged:
-    polygons = pl.read_parquet(paths["polygons"], columns=POLYGON_COLUMNS)  # pragma: no mutate (speed)
     links = pl.read_parquet(paths["links"], columns=LINK_COLUMNS)  # pragma: no mutate (speed)
     sentences = pl.concat(_project_sentences(paths, project) for project in PROJECTS)
     return Staged(
-        polygons=polygons.select(
-            polygon_id=polygon_id(pl.col("osm_type"), pl.col("osm_id")),
-            name="name",
-            osm_tag=primary_tag(pl.col("tags")),
-            lat="lat",
-            lon="lon",
-            area_m2="area_m2",
-            geometry=geojson_to_wkb(polygons["geometry"]),
-        ),
+        polygons=geojson_polygons(paths["polygons"]),
         links=links.select(
             doc_key="document_id",
             polygon_id=polygon_id(pl.col("osm_type"), pl.col("osm_id")),
