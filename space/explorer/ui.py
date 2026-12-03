@@ -31,6 +31,7 @@ EXAMPLES = (
     "city park with a lake",
 )
 K = 200  # matches shown by default
+AUTO = "auto"  # the Detail choice that follows the zoom
 LEGEND_LANGUAGES = 10  # languages with their own colour on the language layer and in its legend
 HINT = '<p class="gx-empty">Click a cell, search, or press “Surprise me”.</p>'
 NOTHING_HERE = '<p class="gx-empty">No sentence here matches these filters.</p>'
@@ -279,10 +280,10 @@ of resolution {corpus.manifest["resolution"]}."""
 def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Dropdown, gr.Slider]:
     """Sources as pills, languages by name, the size of the cells, and how many matches a search keeps."""
     detail = gr.Dropdown(
-        [(f"{corpus.areas[str(r)]} km² per cell", r) for r in corpus.resolutions],
-        value=corpus.resolution,
+        [("Auto, by zoom", AUTO)] + [(f"{corpus.areas[str(r)]} km² per cell", str(r)) for r in corpus.resolutions],
+        value=AUTO,
         label="Detail",
-        info="Size of the hexagons.",
+        info="Size of the cells: by zoom, or pinned.",
         scale=2,
     )
     sources = gr.CheckboxGroup(
@@ -318,6 +319,8 @@ def blocks(explorer: Explorer) -> gr.Blocks:
     with gr.Blocks(title="GeoReSeT Corpus Explorer", fill_width=True) as demo:
         scores = gr.State({})
         selected = gr.State(None)
+        current = gr.State(corpus.resolution)  # the detail the map shows
+        auto = gr.State(True)  # whether zoom sets the detail
         with gr.Row(elem_id="gx-hero"):
             gr.Markdown("# GeoReSeT Corpus Explorer\nWhat people write about the land, everywhere on Earth.")
             surprise = gr.Button("🎲 Surprise me", elem_id="gx-surprise", scale=0, variant="secondary")
@@ -360,30 +363,51 @@ def blocks(explorer: Explorer) -> gr.Blocks:
         with gr.Accordion("About, method, download and cite", open=False, elem_id="gx-about"):
             gr.Markdown(_about(corpus))
 
-        filters = [sources, languages, detail]
-        search = (explorer.run, [query, other, *filters, k], [world, panel, scores])
+        filters = [sources, languages]
+        search = (explorer.run, [query, other, *filters, current, k], [world, panel, scores])
         query.submit(*search)
         other.submit(*search)
         for chip in chips:
             chip.click(lambda text=chip.value: text, outputs=query).then(*search)
+        redraw = [query, other, selected, *filters, current, k]
         for control in (*filters, k):
-            control.change(explorer.refresh, [query, other, selected, *filters, k], [world, panel, scores])
+            control.change(explorer.refresh, redraw, [world, panel, scores])
+
+        def set_detail(choice: str) -> tuple:
+            """The Detail choice: auto leaves the detail to the zoom; a size pins it."""
+            if choice == AUTO:
+                return gr.skip(), True
+            return int(choice), False
+
+        detail.change(set_detail, [detail], [current, auto]).then(explorer.refresh, redraw, [world, panel, scores])
 
         def pick(
             scores: Scores, sources: list[str], languages: list[str], resolution: int, evt: gr.EventData
         ) -> tuple[str, str, str]:
             return (*explorer.pick(evt.cell, scores, sources, languages, resolution), evt.cell)
 
-        world.pick(pick, [scores, *filters], [world, panel, selected])
+        world.pick(pick, [scores, *filters, current], [world, panel, selected])
 
         def similar(
             sources: list[str], languages: list[str], resolution: int, evt: gr.EventData
         ) -> tuple[str, str]:
             return explorer.similar(evt.cell, sources, languages, resolution)
 
-        world.similar(similar, filters, [world, panel])
-        surprise.click(explorer.surprise, filters, [world, panel, scores, selected])
-        clear.click(explorer.clear, filters, [world, panel, scores, selected, query, other])
+        world.similar(similar, [*filters, current], [world, panel])
+
+        def zoom(
+            sources: list[str], languages: list[str], scores: Scores, is_auto: bool, evt: gr.EventData
+        ) -> tuple:
+            """The map at the detail the zoom asks for, when the Detail is automatic. The old selection is for
+            the old cells, so it goes."""
+            if not is_auto:
+                return gr.skip(), gr.skip(), gr.skip()
+            resolution = int(evt.resolution)
+            return map_value(corpus, sources, languages, scores, resolution=resolution), resolution, None
+
+        world.zoom(zoom, [*filters, scores, auto], [world, current, selected])
+        surprise.click(explorer.surprise, [*filters, current], [world, panel, scores, selected])
+        clear.click(explorer.clear, [*filters, current], [world, panel, scores, selected, query, other])
     return demo
 
 

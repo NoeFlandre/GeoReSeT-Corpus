@@ -178,9 +178,28 @@ element.querySelectorAll(".gx-layers button").forEach((button) => {
 });
 element.querySelector(".gx-alike").addEventListener("click", () => trigger("similar", { cell: state().selected }));
 
+// The detail follows the zoom: each band of zoom asks Python for its resolution, once when it changes.
+let zoomed = null;
+function resolutionFor(zoom) {
+  if (zoom < 3) return 2;
+  if (zoom < 4.5) return 3;
+  if (zoom < 6) return 4;
+  if (zoom < 7.5) return 5;
+  return 6;
+}
+function followZoom() {
+  const next = resolutionFor(map.getZoom());
+  if (next !== zoomed) {
+    zoomed = next;
+    trigger("zoom", { resolution: next });
+  }
+}
+map.on("moveend", followZoom);
+
 map.on("load", () => {
   labels = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
   render();
   focus();
+  followZoom();
 });
 watch("value", () => { render(); focus(); });
