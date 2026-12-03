@@ -83,6 +83,11 @@ def _with_cells(rows: pl.DataFrame, resolution: int = RESOLUTION) -> pl.DataFram
     return rows.join(places.with_columns(cell=pl.Series(cells, dtype=pl.String)), on=["lat", "lon"])
 
 
+def cell_column(resolution: int) -> str:
+    """The column of the sample's cells at ``resolution``: ``cell`` for the map's own."""
+    return "cell" if resolution == RESOLUTION else f"cell_r{resolution}"
+
+
 def with_resolutions(sentences: pl.DataFrame) -> pl.DataFrame:
     """``sentences`` with a ``cell_r<resolution>`` column for each of ``RESOLUTIONS`` but the map's own, which
     stays ``cell``: the cell each sentence is in, so a coarser cell can list its sentences."""
@@ -193,18 +198,20 @@ def places(
     matrix: np.ndarray,
     minimum: int = PLACE_MIN,
     scope: pl.Expr | None = None,
+    resolution: int = RESOLUTION,
 ) -> tuple[pl.DataFrame, np.ndarray]:
-    """Cells with ``minimum`` sampled texts within ``scope``: PCA colour (``r``, ``g``, ``b``) and the
-    ``PLACE_DIMS`` vector (the vectors are only meaningful for the whole sample)."""
+    """The cells at ``resolution`` with ``minimum`` sampled texts within ``scope``: PCA colour (``r``, ``g``,
+    ``b``) and the ``PLACE_DIMS`` vector (the vectors are only meaningful for the whole sample)."""
     text = ids % 2 == TEXT
     keep = pl.lit(True) if scope is None else scope
     kept = sentences.with_columns(keep=keep)["keep"].to_numpy()[ids // 2]
     chosen = text & kept
-    frame = pl.DataFrame({"cell": sentences["cell"][ids[chosen] // 2], "at": np.flatnonzero(chosen)})
+    cells = sentences[cell_column(resolution)]
+    frame = pl.DataFrame({"cell": cells[ids[chosen] // 2], "at": np.flatnonzero(chosen)})
     groups = frame.group_by("cell").agg("at").filter(pl.col("at").list.len() >= minimum).sort("cell")
     if groups.height < 2:  # no PCA without two places
         empty = pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)})
-        return empty, np.zeros((0, 0), np.float16)
+        return empty, np.zeros((0, PLACE_DIMS), np.float16)
     means = np.stack([matrix[at.to_numpy()].mean(axis=0) for at in groups["at"]])
     means /= np.linalg.norm(means, axis=1, keepdims=True)
     centred = means - means.mean(axis=0)
@@ -267,11 +274,22 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
     cells.write_parquet(out / "cells.parquet")
     ids, matrix = vectors(sentences, release)
     faiss.write_index(index(matrix, ids, factory), str(out / "index.faiss"))
-    colours, alike = places(sentences, ids, matrix)
+    parts, alikes = [], []
+    for resolution in RESOLUTIONS:
+        colours, alike = places(sentences, ids, matrix, resolution=resolution)
+        first = sum(part.height for part in parts)
+        parts.append(
+            colours.with_columns(
+                resolution=pl.lit(resolution, pl.Int64),
+                at=pl.Series(range(first, first + colours.height), dtype=pl.UInt32),
+            )
+        )
+        alikes.append(alike)
+    colours = pl.concat(parts)
     scoped_places(sentences, ids, matrix, scope_list(sentences)).write_parquet(out / "scoped_places.parquet")
     breakdown(rows).write_parquet(out / "breakdown.parquet")
-    colours.write_parquet(out / "places.parquet")
-    np.save(out / "places.npy", alike)
+    colours.select("resolution", "cell", "r", "g", "b", "at").write_parquet(out / "places.parquet")
+    np.save(out / "places.npy", np.concatenate(alikes))
     manifest = {
         "revision": revision,
         "resolution": RESOLUTION,

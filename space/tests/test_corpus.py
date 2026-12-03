@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 from conftest import COARSE, LYON, PARIS, cell, cell_at, vector
 
+from explorer import corpus as corpus_module
 from explorer.corpus import Corpus
 
 
@@ -119,4 +120,18 @@ def test_layers_at_a_coarser_resolution_count_its_own_cells(corpus):
     layers = corpus.layers([], [], COARSE)
     assert sum(row[1] for row in layers) == 160
     assert {row[0] for row in layers} == {cell_at(PARIS, COARSE), cell_at(LYON, COARSE)}
-    assert {row[2] for row in layers} == {None}  # the PCA is at the map's resolution only
+    assert all(row[2] is not None for row in layers)  # every resolution has its own all-sentences PCA
+
+
+def test_a_cell_with_too_few_sentences_is_hidden(corpus, monkeypatch):
+    monkeypatch.setattr(corpus_module, "MIN_CELL_SENTENCES", 50)  # Lyon has 40, Paris 120
+    assert {row[0] for row in corpus.layers([], [], COARSE)} == {cell_at(PARIS, COARSE)}
+    assert {row[0] for row in corpus.layers([], [])} == {cell(PARIS)}
+
+
+def test_places_like_this_at_a_coarser_resolution(corpus):
+    alike = corpus.similar(cell_at(PARIS, COARSE), resolution=COARSE)
+    if cell_at(PARIS, COARSE) != cell_at(LYON, COARSE):
+        assert alike["cell"].to_list() == [cell_at(LYON, COARSE)]
+        assert alike["similarity"][0] == pytest.approx(0.6, abs=1e-3)
+    assert corpus.similar(cell_at(PARIS, COARSE), resolution=COARSE).columns == ["cell", "similarity"]

@@ -35,9 +35,6 @@ AUTO = "auto"  # the Detail choice that follows the zoom
 LEGEND_LANGUAGES = 10  # languages with their own colour on the language layer and in its legend
 HINT = '<p class="gx-empty">Click a cell, search, or press “Surprise me”.</p>'
 NOTHING_HERE = '<p class="gx-empty">No sentence here matches these filters.</p>'
-NOT_SIMILAR = (
-    '<p class="gx-empty">Places like this are found at the map\'s own detail: pick it to use them.</p>'
-)
 NO_SURPRISE = (
     '<p class="gx-empty">No place matches these filters, so there is nothing to surprise you with.</p>'
 )
@@ -78,7 +75,7 @@ def map_value(
     resolution = corpus.resolution if resolution is None else resolution
     matches = corpus.per_cell(_hits(corpus, scores), resolution).rows() if scores else []
     focused = selected if focus else None
-    scope = corpus.pca_scope(sources, languages)
+    scope = corpus.pca_scope(sources, languages, resolution)
     state = {
         "resolution": resolution,
         "cells": corpus.layers(sources, languages, resolution),
@@ -177,19 +174,18 @@ class Explorer:
     def similar(
         self, cell: str, sources: Sequence[str], languages: Sequence[str], resolution: int | None = None
     ) -> tuple[str, str]:
-        """The map with the places that read like ``cell`` glowing, and one sentence of each.
-
-        Only at the map's own cells: the places are described on them.
-        """
+        """The map with the places that read like ``cell`` glowing, and one sentence of each."""
         resolution = self.corpus.resolution if resolution is None else resolution
-        if resolution != self.corpus.resolution:
-            return map_value(self.corpus, sources, languages, resolution=resolution), NOT_SIMILAR
-        alike = self.corpus.similar(cell, sources, languages)
-        mine = self.corpus.sentences.filter(pl.col("cell").is_in(alike["cell"].implode()))
-        one = mine.group_by("cell", maintain_order=True).first()
+        alike = self.corpus.similar(cell, sources, languages, resolution)
+        column = self.corpus.column(resolution)
+        mine = self.corpus.sentences.filter(pl.col(column).is_in(alike["cell"].implode()))
+        shown = ["text", "text_en", "translation", "language", "source", "url", "name", "osm_tag"]
+        one = mine.group_by(column, maintain_order=True).agg(pl.col(shown).first()).rename({column: "cell"})
         rows = alike.join(one, on="cell").sort("similarity", descending=True)
-        info = self.corpus.cell_info(cell, sources, languages) or {"relevant": 0}
-        world = map_value(self.corpus, sources, languages, selected=cell, similar=alike.rows())
+        info = self.corpus.cell_info(cell, sources, languages, resolution) or {"relevant": 0}
+        world = map_value(
+            self.corpus, sources, languages, selected=cell, similar=alike.rows(), resolution=resolution
+        )
         return world, views.similar_header(info, rows.height) + views.place_cards(rows)
 
     def pick(
