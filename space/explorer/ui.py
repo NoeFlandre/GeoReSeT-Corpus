@@ -89,7 +89,7 @@ def _scope_label(scope: str) -> str:
     kind, _, value = scope.partition(":")
     if kind == "sources":
         names = [views.SOURCES[source] for source in value.split("+")]
-        return " and ".join(names) if len(names) == 2 else ", ".join(names[:-1]) + " and " + names[-1]
+        return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
     if kind == "language":
         return views.language_name(value)
     return "all sentences"
@@ -161,7 +161,7 @@ class Explorer:
         """The map with ``cell`` selected, and its sentences: the last search's matches first."""
         info = self.corpus.cell_info(cell, sources, languages)
         if info is None:
-            return map_value(self.corpus, sources, languages, scores), NOTHING_HERE
+            return map_value(self.corpus, sources, languages, scores, cell), NOTHING_HERE
         rows = self.corpus.in_cell(cell, sources, languages)
         if scores:
             rows = rows.join(_hits(self.corpus, scores).select("row", "score"), on="row", how="left")

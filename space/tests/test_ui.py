@@ -185,3 +185,14 @@ def test_several_languages_have_no_pca_to_show(explorer):
 def test_similar_places_are_only_those_the_filters_keep(explorer):
     world, _ = explorer.similar(cell(PARIS), ["wikipedia"], [])
     assert json.loads(world)["similar"] == []
+
+
+def test_a_scope_is_named_for_each_count_of_sources(explorer):
+    assert ui._scope_label("sources:wikipedia") == "Wikipedia"
+    assert ui._scope_label("sources:website+wikipedia+wikivoyage") == "Website, Wikipedia and Wikivoyage"
+
+
+def test_surprise_with_no_place_in_the_filters_says_so(explorer):
+    world, panel, scores, chosen = explorer.surprise([], ["rus_Cyrl"])
+    assert "nothing to surprise you with" in panel and chosen is None and scores == {}
+    assert json.loads(world)["selected"] is None
