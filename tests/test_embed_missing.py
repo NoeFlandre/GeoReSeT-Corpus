@@ -509,3 +509,17 @@ def test_embed_missing_tidy_renames_the_pull_request_files(tmp_path, monkeypatch
     assert result.exit_code == 0, result.output
     assert result.output == "1 files renamed\n"
     assert seen == [("api", 5, ["embeddings/train-orig-00000.parquet"])]
+
+
+def test_pacer_spaces_the_calls_of_one_process():
+    now, slept = [0.0], []
+
+    def sleep(seconds):
+        slept.append(seconds)
+        now[0] += seconds
+
+    pacer = embed_missing.Pacer(2.5, clock=lambda: now[0], sleep=sleep)
+    for _ in range(3):
+        pacer.wait()
+    assert slept == [0.4, 0.4]
+    assert embed_missing.DOWNLOADS_PER_SECOND * 2 <= 5

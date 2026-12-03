@@ -15,6 +15,7 @@ The vectors come from ``embedding.encoder``, the one the existing folders came f
 
 import json
 import shutil
+import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -51,7 +52,9 @@ DIM = 1024
 FOLDERS = {"orig": "embeddings", "en": "embeddings_en"}  # track -> folder
 DECISIONS = ["id", "text_sha256", "decision"]
 TEXTS = ["id", "text", "text_en"]
-HUB_PAUSE_S = 0.5  # between downloads: the Hub's resolvers are rate-limited
+# The Hub allows 12,000 resolver requests per 5 minutes for the whole account, shared by every job. A download
+# makes two requests (a HEAD and a GET), so 2.5 downloads a second keeps this process at 5 requests a second.
+DOWNLOADS_PER_SECOND = 2.5
 CACHE = Path("/tmp/georeset-hub")  # node-local: each file of a revision is downloaded once per node
 
 
@@ -64,6 +67,33 @@ def retry[T](load: Callable[[], T], tries: int = 10, wait_s: float = 120) -> T:
             print(f"failed ({error}); retry {attempt}/{tries - 1} in {wait_s:.0f} s", flush=True)
             time.sleep(wait_s)
     return load()
+
+
+class Pacer:
+    """Spaces the calls of one process so that it makes at most ``per_second`` of them, on average."""
+
+    def __init__(
+        self,
+        per_second: float,
+        clock: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+    ) -> None:
+        self._gap = 1.0 / per_second
+        self._clock, self._sleep = clock, sleep
+        self._next = 0.0
+        self._lock = threading.Lock()
+
+    def wait(self) -> None:
+        """Block until the next call may start."""
+        with self._lock:
+            now = self._clock()
+            start = max(now, self._next)
+            self._next = start + self._gap
+        if start > now:
+            self._sleep(start - now)
+
+
+PACER = Pacer(DOWNLOADS_PER_SECOND)
 
 
 class HubRemote:
@@ -90,7 +120,7 @@ class HubRemote:
         if path not in self._local_paths:
 
             def load() -> Path:
-                time.sleep(HUB_PAUSE_S)  # at most two downloads a second per process
+                PACER.wait()
                 return Path(
                     hf_hub_download(
                         REPO, path, repo_type="dataset", revision=self.ref, cache_dir=str(self.cache)
