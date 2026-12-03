@@ -120,6 +120,19 @@ def test_render_matches_snapshot():
     assert text == SNAPSHOT.read_text()
 
 
+def test_card_presents_both_labelling_rounds_alike():
+    """LFM2.5 and Gemma each get their model, round folder, benchmark scores and relevant share."""
+    text = card.render(_context())
+    for model, folder in (
+        ("LiquidAI/LFM2.5-2.6B", "labels/lfm25-dspark-p2fb4856/"),
+        ("google/gemma-4-E4B-it", "labels/gemma4-e4b-p2fb4856/"),
+    ):
+        assert f"[`{model}`](https://huggingface.co/{model})" in text
+        assert f"`{folder}`" in text
+    assert "| Benchmark macro F1 / balanced accuracy | 0.81 / 0.77 | 0.75 / 0.78 |" in text
+    assert "| Relevant sentences | 31,942,259 (33.0%) | 34,681,125 (35.9%) |" in text
+
+
 def test_card_has_no_scene_text():
     assert "scene" not in card.render(_context()).lower()
 
