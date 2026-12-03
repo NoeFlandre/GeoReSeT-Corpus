@@ -99,16 +99,8 @@ def rewrite(api: HfApi, pr: int, remote, keys: pl.Series, scratch: Path, limit: 
 
 def _commit(api: HfApi, pr: int, batch: list[tuple[str, Path]]) -> None:
     operations = [CommitOperationAdd(path_in_repo=path, path_or_fileobj=local) for path, local in batch]
-    embed_missing.retry(
-        lambda: api.create_commit(
-            embed_missing.REPO,
-            operations=operations,
-            repo_type="dataset",
-            revision=f"refs/pr/{pr}",
-            commit_message=f"embeddings_en: {len(batch)} files without the flagged translations",
-        ),
-        tries=6,
-        wait_s=60,
+    embed_missing.commit_to_pr(
+        api, pr, operations, f"embeddings_en: {len(batch)} files without the flagged translations"
     )
     for _, local in batch:
         local.unlink()

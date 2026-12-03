@@ -41,9 +41,23 @@ def choose(work: list[str], taken: set[str], offset: int) -> str | None:
     return free[offset % len(free)] if free else None
 
 
-def may_start(elapsed: float, longest: float, budget: float) -> bool:
-    """Start another shard only if one as long as the longest so far still fits in the budget."""
-    return elapsed + longest < budget
+def drain[T](
+    take: Callable[[], T | None],
+    process: Callable[[T, float], None],
+    budget_s: float,
+    clock: Callable[[], float] = time.time,
+) -> int:
+    """``process(item, start time)`` each item ``take`` gives, while one as long as the longest so far still
+    fits in ``budget_s``; stops when ``take`` gives None. Returns how many were processed."""
+    start, longest, done = clock(), 0.0, 0
+    while clock() - start + longest < budget_s:
+        item = take()
+        if item is None:
+            break
+        began = clock()
+        process(item, began)
+        longest, done = max(longest, clock() - began), done + 1
+    return done
 
 
 def pending(bucket: Bucket, key: str, memory_gb: int, fp16_ok: bool = True) -> str:
@@ -78,17 +92,10 @@ class Worker:
 
     def run(self) -> int:
         """Process shards while time allows; returns how many were done."""
-        start, longest, done = self.clock(), 0.0, 0
-        while may_start(self.clock() - start, longest, self.budget_s):
-            shard = self.next_shard()
-            if shard is None:
-                break
-            began = self.clock()
-            self.process(shard, int(began))
-            longest, done = max(longest, self.clock() - began), done + 1
-        return done
+        return drain(self.next_shard, self.process, self.budget_s, self.clock)
 
-    def process(self, shard: str, started: int) -> None:
+    def process(self, shard: str, began: float) -> None:
+        started = int(began)
         claim = f"claims/{shard}.{started}"
         self.bucket.put([(b"", claim)])
         local = self.scratch / "work.parquet"

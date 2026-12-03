@@ -229,7 +229,9 @@ def test_canary_rows_raises_when_too_few_stored_texts_are_found(dataset, monkeyp
     monkeypatch.setattr(embed_missing, "CANARY_ROWS", 10)
     texts = pl.DataFrame({"text_sha256": [sha256_text("alpha")], "text": ["alpha"]})
     with pytest.raises(ValueError, match="canary texts"):
-        embed_missing.canary_rows(LocalRemote(dataset), texts)
+        remote = LocalRemote(dataset)
+        first = remote.read(remote.files("embeddings")[0], ["text_sha256", "vector"], rows=10)
+        embed_missing.canary_rows(first, texts)
 
 
 def test_model_downloads_the_embedding_model_to_the_destination(tmp_path, monkeypatch):
@@ -529,3 +531,20 @@ def test_pacer_spaces_the_calls_of_one_process():
         pacer.wait()
     assert slept == [0.4, 0.4]
     assert embed_missing.DOWNLOADS_PER_SECOND * 2 <= 5
+
+
+def test_commit_to_pr_retries_one_commit_on_the_pull_request(monkeypatch):
+    monkeypatch.setattr(embed_missing.time, "sleep", lambda seconds: None)
+    seen = []
+
+    class Api:
+        fail = 2
+
+        def create_commit(self, repo, operations, repo_type, revision, commit_message):
+            if self.fail:
+                self.fail -= 1
+                raise RuntimeError("429 too many commits")
+            seen.append((repo, operations, repo_type, revision, commit_message))
+
+    embed_missing.commit_to_pr(Api(), 7, ["op"], "message")
+    assert seen == [(embed_missing.REPO, ["op"], "dataset", "refs/pr/7", "message")]

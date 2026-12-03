@@ -31,11 +31,6 @@ def test_choose_skips_taken_shards_and_spreads_by_offset():
     assert workqueue.choose(work, {"a/00000", "a/00001", "b/00000"}, 0) is None
 
 
-def test_may_start_only_if_the_longest_shard_still_fits():
-    assert workqueue.may_start(10, 20, 31)
-    assert not workqueue.may_start(10, 20, 30)
-
-
 class Clock:
     def __init__(self, step):
         self.now, self.step = 1000.0, step
@@ -43,6 +38,22 @@ class Clock:
     def __call__(self):
         self.now += self.step
         return self.now
+
+
+def test_drain_processes_items_until_none_is_left():
+    items, seen = [1, 2], []
+    done = workqueue.drain(
+        lambda: items.pop(0) if items else None, lambda i, began: seen.append((i, began)), 1e6, Clock(1.0)
+    )
+    assert done == 2
+    assert seen == [(1, 1003.0), (2, 1006.0)]
+
+
+def test_drain_starts_an_item_only_if_one_as_long_as_the_longest_still_fits():
+    # The clock moves 10 s per reading: an item takes 10 s, and the loop's checks read it too.
+    seen = []
+    assert workqueue.drain(lambda: "x", lambda i, began: seen.append(began), 31, Clock(10.0)) == 1
+    assert workqueue.drain(lambda: "x", lambda i, began: None, 10, Clock(10.0)) == 0
 
 
 def _bucket_with(bucket, shards):
