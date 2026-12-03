@@ -93,8 +93,17 @@ def data(tmp_path: Path) -> Path:
         "b": [0, 255, 0, 255],
         "at": [0, 1, 2, 3],  # the row of each cell's vector in places.npy
     }
-    pl.DataFrame(places, schema={"resolution": pl.Int64, "cell": pl.String, "r": pl.UInt8, "g": pl.UInt8,
-                                 "b": pl.UInt8, "at": pl.UInt32}).write_parquet(tmp_path / "places.parquet")
+    pl.DataFrame(
+        places,
+        schema={
+            "resolution": pl.Int64,
+            "cell": pl.String,
+            "r": pl.UInt8,
+            "g": pl.UInt8,
+            "b": pl.UInt8,
+            "at": pl.UInt32,
+        },
+    ).write_parquet(tmp_path / "places.parquet")
     pl.DataFrame(
         {
             "scope": ["sources:wikipedia", "sources:website+wikipedia", "language:fra_Latn"],
