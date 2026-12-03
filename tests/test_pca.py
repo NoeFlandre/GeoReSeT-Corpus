@@ -117,3 +117,21 @@ def test_fetch_themes_brings_each_corpus_outputs_back(tmp_path, monkeypatch):
 def test_corpora_are_the_landuse_and_the_english_pool():
     assert pca.CORPORA == (themes.LANDUSE, themes.ENGLISH_POOL)
     assert themes.ENGLISH_POOL.only_language == ""
+
+
+def test_originals_key_each_relevant_text_by_the_hash_of_its_text():
+    from georeset.label.text import sha256_text as hash_text
+
+    rows = pl.LazyFrame(
+        {
+            "id": ["b", "a", "c"],
+            "text": ["x", "x", "y"],
+            "language": ["fra_Latn", "fra_Latn", "eng_Latn"],
+            "lat": [2.0, 1.0, 3.0],
+            "lon": [0.0, 0.0, 0.0],
+            "landuse": [True, True, True],
+        }
+    )
+    places = pca.originals(rows)
+    assert places["id"].to_list() == [hash_text("x"), hash_text("y")]
+    assert places["lat"].to_list() == [1.0, 3.0]
