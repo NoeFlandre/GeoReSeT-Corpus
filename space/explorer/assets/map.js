@@ -100,8 +100,23 @@ function overlayLayers(id, data, fill, radius) {
   ];
 }
 
+// PCA is offered when the filters have one of their own; otherwise its button is off and the map shows density.
+function offerPca() {
+  const off = state().pca_scope === null;
+  const button = element.querySelector('.gx-layers button[data-layer="pca"]');
+  button.disabled = off;
+  button.title = off ? "PCA needs all sentences, a set of sources, or one language" : "";
+  if (off && layer === "pca") switchLayer("density");
+}
+
+function switchLayer(name) {
+  layer = name;
+  element.querySelectorAll(".gx-layers button").forEach((b) => b.classList.toggle("on", b.dataset.layer === name));
+}
+
 function render() {
   refreshLayers();
+  offerPca();
   const { matches = [], similar = [], compare = [], selected } = state();
   const busy = matches.length + similar.length + compare.length > 0;
   const most = matches.reduce((m, d) => Math.max(m, d[1]), 1);
@@ -156,8 +171,8 @@ function focus() {
 
 element.querySelectorAll(".gx-layers button").forEach((button) => {
   button.addEventListener("click", () => {
-    layer = button.dataset.layer;
-    element.querySelectorAll(".gx-layers button").forEach((b) => b.classList.toggle("on", b === button));
+    if (button.disabled) return;
+    switchLayer(button.dataset.layer);
     render();
   });
 });

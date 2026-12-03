@@ -33,7 +33,8 @@ EXAMPLES = (
 K = 200  # matches shown by default
 LEGEND_LANGUAGES = 10  # languages with their own colour on the language layer and in its legend
 HINT = '<p class="gx-empty">Click a cell, search, or press “Surprise me”.</p>'
-NOTHING_HERE = '<p class="gx-empty">No relevant sentence here.</p>'
+NOTHING_HERE = '<p class="gx-empty">No sentence here matches these filters.</p>'
+NO_SURPRISE = '<p class="gx-empty">No place matches these filters, so there is nothing to surprise you with.</p>'
 SHOWN = 8  # closest sentences listed per query in a comparison
 ASSETS = files("explorer").joinpath("assets")
 LIBRARIES = (
@@ -74,7 +75,7 @@ def map_value(
     state = {
         "cells": corpus.layers(sources, languages),
         "pca_scope": scope,
-        "pca_label": _scope_label(scope),
+        "pca_label": None if scope is None else _scope_label(scope),
         "matches": matches,
         "selected": selected,
         "focus": focused,
@@ -84,10 +85,11 @@ def map_value(
 
 
 def _scope_label(scope: str) -> str:
-    """What a PCA scope is called on the map: a source, a language, or all sentences."""
+    """What a PCA scope is called on the map: its sources, its language, or all sentences."""
     kind, _, value = scope.partition(":")
-    if kind == "source":
-        return views.SOURCES[value]
+    if kind == "sources":
+        names = [views.SOURCES[source] for source in value.split("+")]
+        return " and ".join(names) if len(names) == 2 else ", ".join(names[:-1]) + " and " + names[-1]
     if kind == "language":
         return views.language_name(value)
     return "all sentences"
@@ -145,11 +147,11 @@ class Explorer:
 
     def similar(self, cell: str, sources: Sequence[str], languages: Sequence[str]) -> tuple[str, str]:
         """The map with the places that read like ``cell`` glowing, and one sentence of each."""
-        alike = self.corpus.similar(cell)
+        alike = self.corpus.similar(cell, sources, languages)
         mine = self.corpus.sentences.filter(pl.col("cell").is_in(alike["cell"].implode()))
         one = mine.group_by("cell", maintain_order=True).first()
         rows = alike.join(one, on="cell").sort("similarity", descending=True)
-        panel = views.similar_header(self.corpus.cell_info(cell) or {"relevant": 0}, rows.height)
+        panel = views.similar_header(self.corpus.cell_info(cell, sources, languages) or {"relevant": 0}, rows.height)
         world = map_value(self.corpus, sources, languages, selected=cell, similar=alike.rows())
         return world, panel + views.place_cards(rows)
 
@@ -157,7 +159,7 @@ class Explorer:
         self, cell: str, scores: Scores, sources: Sequence[str], languages: Sequence[str], focus: bool = False
     ) -> tuple[str, str]:
         """The map with ``cell`` selected, and its sentences: the last search's matches first."""
-        info = self.corpus.cell_info(cell)
+        info = self.corpus.cell_info(cell, sources, languages)
         if info is None:
             return map_value(self.corpus, sources, languages, scores), NOTHING_HERE
         rows = self.corpus.in_cell(cell, sources, languages)
@@ -167,9 +169,13 @@ class Explorer:
         panel = views.cell_header(info, rows.height) + views.cards(rows)
         return map_value(self.corpus, sources, languages, scores, cell, focus), panel
 
-    def surprise(self, sources: Sequence[str], languages: Sequence[str]) -> tuple[str, str, Scores, str]:
-        """A random place, flown to, with no search; and the place, now selected."""
-        cell = self.corpus.surprise(self.rng)
+    def surprise(
+        self, sources: Sequence[str], languages: Sequence[str]
+    ) -> tuple[str, str, Scores, str | None]:
+        """A random place the filters keep, flown to, with no search; and the place, now selected."""
+        cell = self.corpus.surprise(self.rng, sources, languages)
+        if cell is None:
+            return map_value(self.corpus, sources, languages), NO_SURPRISE, {}, None
         return (*self.pick(cell, {}, sources, languages, focus=True), {}, cell)
 
     def refresh(
