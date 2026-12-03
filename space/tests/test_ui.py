@@ -5,7 +5,7 @@ import numpy as np
 import pytest
 from conftest import COARSE, LYON, PARIS, cell, cell_at, vector
 
-from eyplorer import ui
+from explorer import ui
 from explorer.corpus import Corpus
 
 QUERIES = {
