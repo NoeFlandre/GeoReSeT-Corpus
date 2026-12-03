@@ -29,7 +29,7 @@ from huggingface_hub import (
     CommitOperationCopy,
     CommitOperationDelete,
     HfApi,
-    HfFileSystem,
+    hf_hub_download,
     snapshot_download,
 )
 
@@ -51,7 +51,8 @@ DIM = 1024
 FOLDERS = {"orig": "embeddings", "en": "embeddings_en"}  # track -> folder
 DECISIONS = ["id", "text_sha256", "decision"]
 TEXTS = ["id", "text", "text_en"]
-HUB_PAUSE_S = 0.5  # between file reads: the Hub's resolvers are rate-limited
+HUB_PAUSE_S = 0.5  # between downloads: the Hub's resolvers are rate-limited
+CACHE = Path("/tmp/georeset-hub")  # node-local: each file of a revision is downloaded once per node
 
 
 def retry[T](load: Callable[[], T], tries: int = 10, wait_s: float = 120) -> T:
@@ -66,10 +67,15 @@ def retry[T](load: Callable[[], T], tries: int = 10, wait_s: float = 120) -> T:
 
 
 class HubRemote:
-    """A revision of the dataset: its parquet files, read by the columns asked for (only those download)."""
+    """A revision of the dataset: its parquet files, each downloaded once to a local cache and read from there.
 
-    def __init__(self, ref: str) -> None:
+    Reading a parquet file over the Hub's file system costs one request per byte range; a download costs one
+    request per file, so every later read of the file is local. The Hub's rate limit is per organisation.
+    """
+
+    def __init__(self, ref: str, cache: Path = CACHE) -> None:
         self.ref = ref  # a tag, a commit, or refs/pr/<n>
+        self.cache = cache
         self._listing: list[str] | None = None  # one listing for the whole run
 
     def files(self, folder: str) -> list[str]:
@@ -77,29 +83,28 @@ class HubRemote:
             self._listing = HfApi().list_repo_files(REPO, repo_type="dataset", revision=self.ref)
         return sorted(p for p in self._listing if p.startswith(f"{folder}/") and p.endswith(".parquet"))
 
-    def _open(self, path: str):
-        return HfFileSystem().open(f"datasets/{REPO}@{quote(self.ref, safe='')}/{path}", "rb")
+    def _local(self, path: str) -> Path:
+        """``path`` of the revision, downloaded on first use (retried on the Hub's 429 answers)."""
+
+        def load() -> Path:
+            time.sleep(HUB_PAUSE_S)
+            return Path(
+                hf_hub_download(
+                    REPO, path, repo_type="dataset", revision=self.ref, cache_dir=str(self.cache)
+                )
+            )
+
+        return retry(load)
 
     def read(self, path: str, columns: list[str], rows: int | None = None) -> pa.Table:
         """``columns`` of ``path``, or its first ``rows`` rows."""
-
-        def load() -> pa.Table:
-            time.sleep(HUB_PAUSE_S)
-            with self._open(path) as f:
-                parquet = pq.ParquetFile(f)
-                if rows is None:
-                    return parquet.read(columns=columns)
-                return pa.Table.from_batches([next(parquet.iter_batches(batch_size=rows, columns=columns))])
-
-        return retry(load)
+        parquet = pq.ParquetFile(self._local(path))
+        if rows is None:
+            return parquet.read(columns=columns)
+        return pa.Table.from_batches([next(parquet.iter_batches(batch_size=rows, columns=columns))])
 
     def schema(self, path: str) -> pa.Schema:
-        def load() -> pa.Schema:
-            time.sleep(HUB_PAUSE_S)
-            with self._open(path) as f:
-                return pq.ParquetFile(f).schema_arrow
-
-        return retry(load)
+        return pq.ParquetFile(self._local(path)).schema_arrow
 
     def open_pull_request(self, title: str) -> int:
         return HfApi().create_pull_request(REPO, title=title, repo_type="dataset").num
