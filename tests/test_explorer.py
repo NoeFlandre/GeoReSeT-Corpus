@@ -185,7 +185,7 @@ def test_the_command_builds_from_the_tagged_release(release, tmp_path, monkeypat
     assert json.loads(result.output)["revision"] == "NoeFlandre/GeoReSeT-Corpus@v2.3"
 
 
-def test_publish_uploads_the_app_then_replaces_the_data(tmp_path, monkeypatch):
+def test_publish_uploads_the_data_then_the_app_and_drops_the_old_data(tmp_path, monkeypatch):
     from typer.testing import CliRunner
 
     from georeset import cli
@@ -194,24 +194,34 @@ def test_publish_uploads_the_app_then_replaces_the_data(tmp_path, monkeypatch):
 
     class Api:
         def create_repo(self, repo_id, **options):
-            calls.append(("create", repo_id, options["space_sdk"], options["space_hardware"]))
+            calls.append(("create", repo_id, options.get("repo_type")))
+
+        def delete_folder(self, path, repo_id, **options):
+            calls.append(("delete", repo_id, path))
 
         def upload_folder(self, **options):
-            calls.append(("upload", options.get("path_in_repo"), options["commit_message"]))
+            calls.append(("upload", options["repo_id"], options.get("path_in_repo")))
             return type("Info", (), {"commit_url": "https://hf.co/c/1"})()
+
 
     monkeypatch.setattr(explorer, "HfApi", Api)
     data = tmp_path / "data"
     data.mkdir()
-    (data / "manifest.json").write_text(json.dumps({"revision": "b9975a6eb6a3"}))
-    result = CliRunner().invoke(cli.app, ["explorer-publish", "--data", str(data), "--app", str(tmp_path)])
-    assert result.output == "https://hf.co/c/1\n"
+    (data / "manifest.json").write_text(
+        json.dumps({"revision": "b9975a6eb6a3", "resolution": 4, "sentences": 7})
+    )
+    app_dir = tmp_path / "space"
+    app_dir.mkdir()
+    result = CliRunner().invoke(cli.app, ["explorer-publish", "--data", str(data), "--app", str(app_dir)])
+    assert result.exit_code == 0, result.output
     assert calls == [
-        ("create", explorer.SPACE, "gradio", "zero-a10g"),
-        ("upload", None, "App"),
-        ("upload", "data", "Data from the corpus at b9975a6"),
+        ("create", explorer.DATA_REPO, "dataset"),
+        ("upload", explorer.DATA_REPO, None),
+        ("create", explorer.SPACE, "space"),
+        ("delete", explorer.SPACE, "data"),
+        ("upload", explorer.SPACE, None),
     ]
-
+    assert "sample of 7 relevant" in (data / "README.md").read_text()
 
 def test_places_colour_each_cell_by_the_pca_of_its_mean_vector(release):
     sample = explorer.sample(explorer.relevant(release), release / "embeddings", target=10)
@@ -223,3 +233,24 @@ def test_places_colour_each_cell_by_the_pca_of_its_mean_vector(release):
     assert alike.dtype == np.float16 and float(alike[0] @ alike[1]) == pytest.approx(-1, abs=1e-2)
     few, none = explorer.places(sample, ids, vectors, minimum=4)  # only Paris has 4
     assert few.height == 0 and none.shape == (0, 0)
+
+
+def test_publish_app_still_uploads_when_the_space_never_had_data(tmp_path, monkeypatch):
+    from huggingface_hub.errors import EntryNotFoundError
+
+    calls = []
+
+    class Api:
+        def create_repo(self, repo_id, **options):
+            calls.append("create")
+
+        def delete_folder(self, path, repo_id, **options):
+            raise EntryNotFoundError("no data folder")
+
+        def upload_folder(self, **options):
+            calls.append("upload")
+            return type("Info", (), {"commit_url": "https://hf.co/c/2"})()
+
+    monkeypatch.setattr(explorer, "HfApi", Api)
+    assert explorer.publish_app(tmp_path) == "https://hf.co/c/2"
+    assert calls == ["create", "upload"]

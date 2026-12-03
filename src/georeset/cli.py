@@ -349,7 +349,7 @@ def explorer_build(
 def explorer_publish(
     data: Annotated[Path, typer.Option(help="The data written by explorer-build.")],
     app_dir: Annotated[Path, typer.Option("--app", help="The Space's code.")] = Path("space"),
-    space: Annotated[str, typer.Option(help="The Space to upload to.")] = explorer.SPACE,
 ) -> None:
-    """Upload the explorer app and its data to its Space."""
-    typer.echo(explorer.publish(app_dir, data, space))
+    """Upload the explorer's data to its dataset, and the app to its Space."""
+    typer.echo(explorer.publish_data(data))
+    typer.echo(explorer.publish_app(app_dir))

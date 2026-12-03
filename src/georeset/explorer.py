@@ -23,6 +23,7 @@ The vectors are inner-product searchable (they are L2-normalised). ``FACTORY`` c
 hundred bytes each, so the same build scales from the sample to the whole corpus.
 """
 
+import contextlib
 import json
 from pathlib import Path
 
@@ -32,6 +33,7 @@ import polars as pl
 import pyarrow.compute as pc
 import pyarrow.dataset as ds
 from huggingface_hub import HfApi, SpaceHardware
+from huggingface_hub.errors import EntryNotFoundError
 
 from georeset.embed_queue import KEY_COLUMN
 from georeset.label import attach
@@ -222,20 +224,40 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
 
 
 SPACE = "NoeFlandre/GeoReSeT-Corpus-Explorer"
+DATA_REPO = "NoeFlandre/GeoReSeT-Corpus-Explorer-data"
 APP = ("README.md", "app.py", "requirements.txt", "explorer/**")  # what the Space runs, from ``space/``
+DATA_CARD = """---
+license: other
+pretty_name: GeoReSeT Corpus Explorer data
+tags: [geospatial, openstreetmap, land-use, multilingual]
+---
+
+# GeoReSeT Corpus Explorer data
+
+What the [GeoReSeT Corpus Explorer](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Corpus-Explorer) Space
+reads, built from [GeoReSeT Corpus](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) at revision
+`{revision}`:
+
+* `cells.parquet`: each H3 cell of resolution {resolution} with relevant sentences, counted in total and per
+  source.
+* `sentences.parquet`: a sample of {sentences:,} relevant sentences, with their text and English translation.
+* `index.faiss`: vectors of those sentences, for search.
+* `places.parquet` and `places.npy`: colours and vectors that show which places read alike.
+* `manifest.json`: the corpus revision, and the model and instruction used for queries.
+
+Licenses are those of the sentences' sources; see the corpus card.
+"""
 
 
-def publish(app: Path, data: Path, space: str = SPACE) -> str:
-    """Upload the app (``APP`` of ``app``) and its ``data`` to the ZeroGPU Space ``space``, made if missing.
-
-    Files the app no longer has are deleted from the Space, and ``data/`` is replaced as a whole.
-    """
+def publish_app(app: Path, space: str = SPACE) -> str:
+    """Upload the Space's code (``APP`` of ``app``) to ``space``, created if missing; drop its old data."""
     api = HfApi()
     api.create_repo(
         space, repo_type="space", space_sdk="gradio", space_hardware=SpaceHardware.ZERO_A10G, exist_ok=True
     )
-    revision = json.loads((data / "manifest.json").read_text())["revision"]
-    api.upload_folder(
+    with contextlib.suppress(EntryNotFoundError):  # nothing to drop: the Space never had data
+        api.delete_folder("data", repo_id=space, repo_type="space", commit_message="Data moved")
+    info = api.upload_folder(
         folder_path=app,
         repo_id=space,
         repo_type="space",
@@ -243,12 +265,24 @@ def publish(app: Path, data: Path, space: str = SPACE) -> str:
         delete_patterns=list(APP),
         commit_message="App",
     )
-    info = api.upload_folder(
+    return str(info.commit_url)
+
+
+def publish_data(data: Path, repo: str = DATA_REPO) -> str:
+    """Upload the explorer's ``data`` (``explorer-build``) to the dataset ``repo``, with its card."""
+    manifest = json.loads((data / "manifest.json").read_text())
+    card = DATA_CARD.format(
+        revision=manifest["revision"][:7],
+        resolution=manifest["resolution"],
+        sentences=manifest["sentences"],
+    )
+    (data / "README.md").write_text(card)
+    api = HfApi()
+    api.create_repo(repo, repo_type="dataset", exist_ok=True)
+    info = api.upload_folder(  # one commit for the whole folder: a few requests, not one per file
         folder_path=data,
-        path_in_repo="data",
-        repo_id=space,
-        repo_type="space",
-        delete_patterns=["*"],
-        commit_message=f"Data from the corpus at {revision[:7]}",
+        repo_id=repo,
+        repo_type="dataset",
+        commit_message=f"Data from the corpus at {manifest['revision'][:7]}",
     )
     return str(info.commit_url)

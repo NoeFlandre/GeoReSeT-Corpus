@@ -1,4 +1,4 @@
-"""The GeoReSeT Corpus Explorer Space: loads the data and the query encoder, then serves the page.
+"""The GeoReSeT Corpus Explorer Space: downloads its data, loads the query encoder, then serves the page.
 
 On ZeroGPU the encoder is placed on ``cuda`` here, at import, and only runs on a GPU inside ``encode_on_gpu``.
 Without a GPU for the visitor, queries are encoded on the CPU instead (``explorer.encoder``).
@@ -10,13 +10,16 @@ from pathlib import Path
 import numpy as np
 import spaces
 import torch
+from huggingface_hub import snapshot_download
 from sentence_transformers import SentenceTransformer
 
 from explorer.corpus import Corpus
 from explorer.encoder import Encode, with_fallback
 from explorer.ui import Explorer, blocks, launch
 
-corpus = Corpus(Path(os.environ.get("EXPLORER_DATA", Path(__file__).parent / "data")))
+DATA_REPO = "NoeFlandre/GeoReSeT-Corpus-Explorer-data"
+DATA = Path(os.environ.get("EXPLORER_DATA") or snapshot_download(DATA_REPO, repo_type="dataset"))
+corpus = Corpus(DATA)
 
 
 def load(device: str, dtype: torch.dtype) -> SentenceTransformer:

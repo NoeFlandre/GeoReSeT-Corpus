@@ -61,8 +61,9 @@ its owners, shown for research. English translations are by NLLB-200. Basemap ©
 
 The code lives in [`space/`](https://github.com/NoeFlandre/GeoReSeT-Corpus/tree/main/space) of the
 GeoReSeT-Corpus repository. `georeset explorer-build` (run on [Grid'5000](https://www.grid5000.fr)) reads one
-release and writes `data/`: the map cells, the sample, its index and a manifest with the release's revision and
-the query model. The app only reads `data/`.
+release and writes its data: the map cells, the sample, its index and a manifest with the release's revision and
+the query model. The data is published to the dataset `NoeFlandre/GeoReSeT-Corpus-Explorer-data`, and the app
+downloads it at startup.
 
 ```bash
 cd space
