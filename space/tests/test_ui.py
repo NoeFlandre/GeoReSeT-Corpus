@@ -67,7 +67,7 @@ def test_the_page_wires_the_map_search_and_panel(explorer):
     assert json.loads(world.value)["cells"] == [list(row) for row in explorer.corpus.layers()]
     pick = next(d for d in demo.fns.values() if d.name == "pick")
     event = gr.EventData(world, {"cell": cell(LYON)})
-    _, panel, chosen = pick.fn({}, [], [], event)
+    _, panel, chosen = pick.fn({}, [], [], None, event)
     assert "Le Rhône" in panel and chosen == cell(LYON)
     chip = next(d for d in demo.fns.values() if d.name == "<lambda>")
     assert chip.fn() in ui.EXAMPLES
@@ -83,7 +83,7 @@ def test_launch_serves_the_page_dark_with_its_theme_and_style(explorer, monkeypa
 
 
 def test_a_filter_change_redoes_the_search_else_the_selected_cell_else_nothing(explorer):
-    world, panel, _ = explorer.refresh("rhone", "", cell(PARIS), ["website"], [], 10)
+    world, panel, _ = explorer.refresh("rhone", "", cell(PARIS), ["website"], [], k=10)
     assert "Le Rhône" in panel and "Wheat" not in panel and json.loads(world)["matches"]
     world, panel, scores = explorer.refresh(" ", "", cell(PARIS), [], ["eng_Latn"])
     assert "Wheat fields" in panel and "Des vignes" not in panel and scores == {}
@@ -120,7 +120,7 @@ def test_the_map_gets_every_cell_and_language_name(explorer):
     world = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-world")
     assert world.props["names"] == {"fra_Latn": "French", "eng_Latn": "English"}
     similar = next(d for d in demo.fns.values() if d.name == "similar")
-    _, panel = similar.fn([], [], gr.EventData(world, {"cell": cell(PARIS)}))
+    _, panel = similar.fn([], [], None, gr.EventData(world, {"cell": cell(PARIS)}))
     assert "read alike" in panel
 
 

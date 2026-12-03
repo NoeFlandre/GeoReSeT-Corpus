@@ -138,7 +138,7 @@ class Explorer:
         other: str,
         sources: Sequence[str],
         languages: Sequence[str],
-        resolution: int,
+        resolution: int | None = None,
         k: int = K,
     ) -> tuple[str, str, Scores]:
         """A search, or a comparison when both ``query`` and ``other`` are given."""
