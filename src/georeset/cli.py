@@ -234,10 +234,13 @@ def embed_missing_work(
 
 
 @app.command("embed-missing-commit")
-def embed_missing_commit(queue: QueueDir = Queued) -> None:
+def embed_missing_commit(
+    queue: QueueDir = Queued,
+    limit: Annotated[int, typer.Option(help="Files in the commit.")] = embed_missing.COMMIT_FILES,
+) -> None:
     """Commit the finished vectors to the pull request, one batch (the controller's only Hub write)."""
     q = Queue(queue)
-    typer.echo(f"{embed_missing.commit(q, HfApi(), embed_missing.read_plan(q)['pr'])} files committed")
+    typer.echo(f"{embed_missing.commit(q, HfApi(), embed_missing.read_plan(q)['pr'], limit)} files committed")
 
 
 @app.command("embed-missing-requeue")
