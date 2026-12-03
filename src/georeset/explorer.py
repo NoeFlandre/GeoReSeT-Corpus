@@ -273,8 +273,10 @@ def full_places(
     out = {}
     for r, (cells, means) in full_means(texts, embeddings, resolutions).items():
         if len(cells) < 2:  # no PCA without two places
-            out[r] = (pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)}),
-                      np.zeros((0, PLACE_DIMS), np.float16))
+            out[r] = (
+                pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)}),
+                np.zeros((0, PLACE_DIMS), np.float16),
+            )
         else:
             out[r] = _pca_places(cells, means)
     return out
