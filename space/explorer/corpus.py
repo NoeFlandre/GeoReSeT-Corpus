@@ -1,9 +1,9 @@
 """The explorer's data, as ``georeset explorer-build`` writes it: map cells, sampled sentences, search index.
 
-A ``Corpus`` answers the three questions the app asks: what is in this cell, what matches this query vector,
-and where do the matches fall on the map. The index holds up to two vectors per sentence (its text and its
-English translation, under ids ``2 * row`` and ``2 * row + 1``), so a search returns each sentence once, with
-the better of its two scores.
+A ``Corpus`` answers the questions the app asks: what is in this cell, what matches this query vector (or
+which of two queries a place leans to), where do the matches fall on the map, and which places read alike.
+The index holds up to two vectors per sentence (its text and its English translation, under ids ``2 * row``
+and ``2 * row + 1``), so a search returns each sentence once, with the better of its two scores.
 """
 
 import json
@@ -16,6 +16,7 @@ import polars as pl
 
 CANDIDATES = 2_000  # vectors fetched per search, before merging and filtering
 NPROBE = 48  # inverted lists visited per search
+SOURCES = ("website", "osm_description", "wikipedia", "wikivoyage")
 
 
 def _filter(
@@ -41,10 +42,50 @@ class Corpus:
         counts = self.sentences.group_by("language").len().sort(["len", "language"], descending=[True, False])
         self.languages: list[str] = counts["language"].to_list()
         self.relevant = int(self.cells["relevant"].sum())
+        self.places = pl.read_parquet(folder / "places.parquet").with_row_index("at")
+        self.alike = np.load(folder / "places.npy").astype(np.float32)
 
-    def map_cells(self) -> list[tuple[str, int]]:
-        """Every cell and its relevant sentences, ``[(cell, n), ...]``: the map's density layer."""
-        return self.cells.select("cell", "relevant").rows()
+    def map_cells(self) -> list[tuple]:
+        """The map's layers, one row per cell: ``(cell, relevant sentences, PCA colour or None, most frequent
+        language, source with the most sentences)``."""
+        hexes = [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in self.places.select(*"rgb").iter_rows()]
+        colours = self.places.select("cell", pca=pl.Series(hexes, dtype=pl.String))
+        source = pl.concat_list(SOURCES).list.arg_max().replace_strict(dict(enumerate(SOURCES)))
+        rows = self.cells.join(colours, on="cell", how="left", maintain_order="left")
+        return rows.select("cell", "relevant", "pca", "language", source=source).rows()
+
+    def similar(self, cell: str, k: int = 40) -> pl.DataFrame:
+        """The ``k`` places whose sentences read most like ``cell``'s (``cell``, ``similarity``), closest
+        first; none when ``cell`` has too few sampled sentences for a mean."""
+        at = self.places.filter(pl.col("cell") == cell)["at"]
+        if at.len() == 0:
+            return pl.DataFrame(schema={"cell": pl.String, "similarity": pl.Float32})
+        scores = self.alike @ self.alike[at[0]]
+        found = self.places.select("cell", similarity=pl.Series(scores)).filter(pl.col("cell") != cell)
+        return found.sort("similarity", descending=True).head(k)
+
+    def compare(
+        self,
+        first: np.ndarray,
+        second: np.ndarray,
+        k: int = 500,
+        sources: Sequence[str] | None = None,
+        languages: Sequence[str] | None = None,
+    ) -> pl.DataFrame:
+        """Per cell among the ``k`` best matches of either query: each one's best score there (its weakest
+        kept match where it has none), and ``lean``, the first's minus the second's; first-leaning first."""
+
+        def best(vector: np.ndarray, name: str) -> tuple[pl.DataFrame, float]:
+            hits = self.search(vector, k, sources, languages)
+            floor = float(hits["score"].to_numpy().min()) if hits.height else 0.0
+            return self.per_cell(hits).select("cell", pl.col("best").alias(name)), floor
+
+        (left, floor_first), (right, floor_second) = best(first, "first"), best(second, "second")
+        both = left.join(right, on="cell", how="full", coalesce=True).with_columns(
+            pl.col("first").fill_null(floor_first), pl.col("second").fill_null(floor_second)
+        )
+        lean = both.with_columns(lean=pl.col("first") - pl.col("second"))
+        return lean.sort(["lean", "cell"], descending=[True, False])
 
     def cell_info(self, cell: str) -> dict | None:
         """A cell's counts over the whole release, or ``None`` for a cell without relevant sentences."""

@@ -10,6 +10,7 @@ from explorer.corpus import Corpus
 
 QUERIES = {
     "vines": vector(0, 0),
+    "lyon": vector(3, 0),
     "rhone": (vector(0, 1) + 2 * vector(3, 1)) / np.sqrt(5),
 }
 
@@ -53,9 +54,9 @@ def test_picking_an_empty_cell_says_so(explorer):
 
 
 def test_surprise_flies_to_a_place_and_forgets_the_search(explorer):
-    world, panel, scores = explorer.surprise([], [])
+    world, panel, scores, chosen = explorer.surprise([], [])
     state = json.loads(world)
-    assert state["focus"] == state["selected"] in {cell(PARIS), cell(LYON)}
+    assert state["focus"] == state["selected"] == chosen in {cell(PARIS), cell(LYON)}
     assert "in this cell" in panel and scores == {}
 
 
@@ -63,19 +64,56 @@ def test_the_page_wires_the_map_search_and_panel(explorer):
     demo = ui.blocks(explorer)
     assert isinstance(demo, gr.Blocks)
     world = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-world")
-    assert [fn() for fn in world.server_fns] == [explorer.corpus.map_cells()]
+    assert world.props["cells"] == explorer.corpus.map_cells()
     pick = next(d for d in demo.fns.values() if d.name == "pick")
     event = gr.EventData(world, {"cell": cell(LYON)})
-    _, panel = pick.fn({}, [], [], event)
-    assert "Le Rhône" in panel
+    _, panel, chosen = pick.fn({}, [], [], event)
+    assert "Le Rhône" in panel and chosen == cell(LYON)
     chip = next(d for d in demo.fns.values() if d.name == "<lambda>")
     assert chip.fn() in ui.EXAMPLES
 
 
-def test_launch_serves_the_page_with_the_theme_style_and_tour(explorer, monkeypatch):
+def test_launch_serves_the_page_dark_with_its_theme_and_style(explorer, monkeypatch):
     demo = ui.blocks(explorer)
     seen = {}
     monkeypatch.setattr(demo, "launch", lambda **options: seen.update(options))
     ui.launch(demo)
-    assert seen["theme"] is ui.THEME and "gx-card" in seen["css"] and "gx-toured" in seen["js"]
+    assert seen["theme"] is ui.THEME and "gx-card" in seen["css"] and "dark" in seen["js"]
     assert "**160 sentences that describe the land**, in 2 languages" in ui._about(explorer.corpus)
+
+
+def test_a_filter_change_redoes_the_search_else_the_selected_cell_else_nothing(explorer):
+    world, panel, _ = explorer.refresh("rhone", "", cell(PARIS), ["website"], [], 10)
+    assert "Le Rhône" in panel and "Wheat" not in panel and json.loads(world)["matches"]
+    world, panel, scores = explorer.refresh(" ", "", cell(PARIS), [], ["eng_Latn"])
+    assert "Wheat fields" in panel and "Des vignes" not in panel and scores == {}
+    assert json.loads(world)["selected"] == cell(PARIS)
+    assert all(isinstance(out, type(gr.skip())) for out in explorer.refresh("", "", None, [], []))
+
+
+def test_two_queries_compare_and_one_searches(explorer):
+    world, panel, scores = explorer.run("lyon", "vines", [], [], k=2)
+    lean = json.loads(world)["compare"]
+    assert [c for c, _ in lean] == [cell(LYON), cell(PARIS)] and lean[0][1] > 0 > lean[1][1]
+    assert "gx-columns" in panel and "“lyon”</span> vs" in panel and scores == {}
+    assert panel.index("Le Rhône") < panel.index("Des vignes")  # each query's own column first
+    _, alone, _ = explorer.run("", "vines", [], [])
+    assert "“vines”" in alone and "gx-columns" not in alone
+    assert explorer.refresh("", "vines", None, [], [])[1] == alone
+
+
+def test_similar_places_glow_and_show_one_sentence_each(explorer):
+    world, panel = explorer.similar(cell(PARIS))
+    state = json.loads(world)
+    assert state["selected"] == cell(PARIS) and [c for c, _ in state["similar"]] == [cell(LYON)]
+    assert "1 place that read alike" in panel and "Le Rhône" in panel
+    assert "too few" in explorer.similar("8a2a1072b59ffff")[1]
+
+
+def test_the_map_gets_every_cell_and_language_name(explorer):
+    demo = ui.blocks(explorer)
+    world = next(b for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-world")
+    assert world.props["names"] == {"fra_Latn": "French"}
+    similar = next(d for d in demo.fns.values() if d.name == "similar")
+    _, panel = similar.fn(gr.EventData(world, {"cell": cell(PARIS)}))
+    assert "read alike" in panel

@@ -30,7 +30,11 @@ ROWS = [
     ("c2", "Le Rhône.", "The Rhone.", "nllb", "fra_Latn", "osm_description", "yes", LYON),
     ("c3", "Sans vecteur.", "No vector.", "nllb", "fra_Latn", "website", "yes", LYON),
 ]
-EMBEDDED = ["a1", "a2", "a3", "b1", "c1", "c2"]  # c3's text has no vector yet
+PAD = " Au bord de la rivière, sous les collines."  # sampled texts have at least MIN_CHARS
+ROWS = [(r[0], r[1] + PAD, *r[2:]) for r in ROWS]
+# d1 is too short to sample.
+ROWS.append(("d1", "Un champ.", "A field.", "nllb", "fra_Latn", "website", "yes", PARIS))
+EMBEDDED = ["a1", "a2", "a3", "b1", "c1", "c2", "d1"]  # c3's text has no vector yet
 ENGLISH = ["a1", "a2", "a3", "c2"]  # c1 shares "Fields." with a1: one vector per distinct text
 TEXTS = {r[0]: r[1] for r in ROWS}
 TEXTS_EN = {r[0]: r[2] for r in ROWS}
@@ -104,13 +108,15 @@ def test_cell_counts_cover_every_relevant_sentence_per_source(release):
     cells = explorer.cell_counts(explorer.relevant(release))
     columns = ["relevant", *explorer.SOURCES]
     got = {row[0]: row[1:] for row in cells.select("cell", *columns).iter_rows()}
-    # relevant, website, osm_description, wikipedia, wikivoyage; a5 and c3 count: they are relevant.
-    assert got == {_cell(PARIS): (5, 4, 0, 1, 0), _cell(LYON): (3, 2, 1, 0, 0)}
+    # relevant, website, osm_description, wikipedia, wikivoyage; a5, c3 and d1 count: they are relevant.
+    assert got == {_cell(PARIS): (6, 5, 0, 1, 0), _cell(LYON): (3, 2, 1, 0, 0)}
+    assert cells.sort("cell")["language"].to_list() == ["fra_Latn", "fra_Latn"]  # Paris: 5 French, 1 English
 
 
 def test_sample_caps_each_cell_and_source_and_keeps_each_embedded_text_once(release):
     sample = explorer.sample(explorer.relevant(release), release / "embeddings", target=5)
-    # Paris: website 3 (a5 repeats a1), wikipedia 1. Lyon: website 1 (c3 has no vector), description 1.
+    # Paris: website 3 (a5 repeats a1, d1 is short), wikipedia 1.
+    # Lyon: website 1 (c3 has no vector), description 1.
     assert sorted(sample["id"]) == ["a1", "a2", "b1", "c1", "c2"]
     assert sample["cell"].to_list() == [_cell(p) for p in (PARIS, PARIS, PARIS, LYON, LYON)]
     assert sample.columns == list(explorer.SENTENCE_COLUMNS)
@@ -158,6 +164,8 @@ def test_build_writes_the_space_data_and_its_manifest(release, tmp_path):
     assert manifest["model"] == "microsoft/harrier-oss-v1-0.6b"
     assert manifest["prompt"].startswith("Instruct: Identify the land use")
     assert manifest["resolution"] == explorer.RESOLUTION
+    assert manifest["places"] == pl.read_parquet(out / "places.parquet").height == 0  # no cell has PLACE_MIN
+    assert np.load(out / "places.npy").shape == (0, 0)
 
 
 def test_the_command_builds_from_the_tagged_release(release, tmp_path, monkeypatch):
@@ -177,7 +185,7 @@ def test_the_command_builds_from_the_tagged_release(release, tmp_path, monkeypat
     assert json.loads(result.output)["revision"] == "NoeFlandre/GeoReSeT-Corpus@v2.3"
 
 
-def test_publish_uploads_the_app_then_replaces_the_data(tmp_path, monkeypatch):
+def test_publish_uploads_the_data_then_the_app_and_drops_the_old_data(tmp_path, monkeypatch):
     from typer.testing import CliRunner
 
     from georeset import cli
@@ -186,20 +194,63 @@ def test_publish_uploads_the_app_then_replaces_the_data(tmp_path, monkeypatch):
 
     class Api:
         def create_repo(self, repo_id, **options):
-            calls.append(("create", repo_id, options["space_sdk"], options["space_hardware"]))
+            calls.append(("create", repo_id, options.get("repo_type")))
+
+        def delete_folder(self, path, repo_id, **options):
+            calls.append(("delete", repo_id, path))
 
         def upload_folder(self, **options):
-            calls.append(("upload", options.get("path_in_repo"), options["commit_message"]))
+            calls.append(("upload", options["repo_id"], options.get("path_in_repo")))
             return type("Info", (), {"commit_url": "https://hf.co/c/1"})()
 
     monkeypatch.setattr(explorer, "HfApi", Api)
     data = tmp_path / "data"
     data.mkdir()
-    (data / "manifest.json").write_text(json.dumps({"revision": "b9975a6eb6a3"}))
-    result = CliRunner().invoke(cli.app, ["explorer-publish", "--data", str(data), "--app", str(tmp_path)])
-    assert result.output == "https://hf.co/c/1\n"
+    (data / "manifest.json").write_text(
+        json.dumps({"revision": "b9975a6eb6a3", "resolution": 4, "sentences": 7})
+    )
+    app_dir = tmp_path / "space"
+    app_dir.mkdir()
+    result = CliRunner().invoke(cli.app, ["explorer-publish", "--data", str(data), "--app", str(app_dir)])
+    assert result.exit_code == 0, result.output
     assert calls == [
-        ("create", explorer.SPACE, "gradio", "zero-a10g"),
-        ("upload", None, "App"),
-        ("upload", "data", "Data from the corpus at b9975a6"),
+        ("create", explorer.DATA_REPO, "dataset"),
+        ("upload", explorer.DATA_REPO, None),
+        ("create", explorer.SPACE, "space"),
+        ("delete", explorer.SPACE, "data"),
+        ("upload", explorer.SPACE, None),
     ]
+    assert "sample of 7 relevant" in (data / "README.md").read_text()
+
+
+def test_places_colour_each_cell_by_the_pca_of_its_mean_vector(release):
+    sample = explorer.sample(explorer.relevant(release), release / "embeddings", target=10)
+    ids, vectors = explorer.vectors(sample, release)
+    colours, alike = explorer.places(sample, ids, vectors, minimum=2)
+    assert sorted(colours["cell"]) == sorted([_cell(PARIS), _cell(LYON)])
+    # Two places: one axis, on which they sit at opposite ends; the other colours stay at zero.
+    assert sorted(colours["r"]) == [0, 255] and colours["g"].to_list() == colours["b"].to_list() == [0, 0]
+    assert alike.dtype == np.float16 and float(alike[0] @ alike[1]) == pytest.approx(-1, abs=1e-2)
+    few, none = explorer.places(sample, ids, vectors, minimum=4)  # only Paris has 4
+    assert few.height == 0 and none.shape == (0, 0)
+
+
+def test_publish_app_still_uploads_when_the_space_never_had_data(tmp_path, monkeypatch):
+    from huggingface_hub.errors import EntryNotFoundError
+
+    calls = []
+
+    class Api:
+        def create_repo(self, repo_id, **options):
+            calls.append("create")
+
+        def delete_folder(self, path, repo_id, **options):
+            raise EntryNotFoundError("no data folder")
+
+        def upload_folder(self, **options):
+            calls.append("upload")
+            return type("Info", (), {"commit_url": "https://hf.co/c/2"})()
+
+    monkeypatch.setattr(explorer, "HfApi", Api)
+    assert explorer.publish_app(tmp_path) == "https://hf.co/c/2"
+    assert calls == ["create", "upload"]

@@ -1,8 +1,7 @@
-"""The app: a world map beside a reading panel, a search bar with example queries, and the advanced options.
+"""The app: a search bar with example queries and filters, then a world map beside a reading panel.
 
 ``Explorer`` holds what the events do, as plain methods that take and return values, so they are tested
-without a browser; ``blocks`` lays them out with Gradio, and ``launch`` serves them with the theme,
-style and tour.
+without a browser; ``blocks`` lays them out with Gradio, and ``launch`` serves them with the theme and style.
 """
 
 import json
@@ -32,6 +31,7 @@ EXAMPLES = (
     "city park with a lake",
 )
 K = 200  # matches shown by default
+SHOWN = 8  # closest sentences listed per query in a comparison
 ASSETS = files("explorer").joinpath("assets")
 LIBRARIES = (
     '<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">'
@@ -53,11 +53,19 @@ Scores = dict[int, float]  # the last search: sample row → score
 
 
 def map_value(
-    corpus: Corpus, scores: Scores | None = None, selected: str | None = None, focus: bool = False
+    corpus: Corpus,
+    scores: Scores | None = None,
+    selected: str | None = None,
+    focus: bool = False,
+    similar: list | None = None,
+    compare: list | None = None,
 ) -> str:
-    """The map's state: the last search's cells of matches, the selected cell, and whether to fly to it."""
+    """The map's state: the last search's cells of matches, the selected cell and whether to fly to it, the
+    places that read like it (``[cell, similarity]``), and a comparison's cells (``[cell, lean]``)."""
     matches = corpus.per_cell(_hits(corpus, scores)).rows() if scores else []
-    return json.dumps({"matches": matches, "selected": selected, "focus": selected if focus else None})
+    focused = selected if focus else None
+    state = {"matches": matches, "selected": selected, "focus": focused, "similar": similar or []}
+    return json.dumps({**state, "compare": compare or []})
 
 
 def _hits(corpus: Corpus, scores: Scores) -> pl.DataFrame:
@@ -87,6 +95,33 @@ class Explorer:
         head = views.results_header(query, hits.height, self.corpus.per_cell(hits).height)
         return map_value(self.corpus, scores), head + views.cards(hits), scores
 
+    def run(
+        self, query: str, other: str, sources: Sequence[str], languages: Sequence[str], k: int = K
+    ) -> tuple[str, str, Scores]:
+        """A search, or a comparison when both ``query`` and ``other`` are given."""
+        if query.strip() and other.strip():
+            return self.compare(query, other, sources, languages, k)
+        return self.search(query or other, sources, languages, k)
+
+    def compare(
+        self, first: str, second: str, sources: Sequence[str], languages: Sequence[str], k: int = K
+    ) -> tuple[str, str, Scores]:
+        """The map coloured by which query each place leans to, and the closest sentences to each."""
+        a, b = self.encode(first.strip()), self.encode(second.strip())
+        lean = self.corpus.compare(a, b, int(k), sources, languages)
+        best = [views.cards(self.corpus.search(v, SHOWN, sources, languages)) for v in (a, b)]
+        panel = views.compare_header(first.strip(), second.strip(), lean.height) + views.columns(*best)
+        return map_value(self.corpus, compare=lean.select("cell", "lean").rows()), panel, {}
+
+    def similar(self, cell: str) -> tuple[str, str]:
+        """The map with the places that read like ``cell`` glowing, and one sentence of each."""
+        alike = self.corpus.similar(cell)
+        mine = self.corpus.sentences.filter(pl.col("cell").is_in(alike["cell"].implode()))
+        one = mine.group_by("cell", maintain_order=True).first()
+        rows = alike.join(one, on="cell").sort("similarity", descending=True)
+        panel = views.similar_header(self.corpus.cell_info(cell) or {"relevant": 0}, rows.height)
+        return map_value(self.corpus, selected=cell, similar=alike.rows()), panel + views.place_cards(rows)
+
     def pick(
         self, cell: str, scores: Scores, sources: Sequence[str], languages: Sequence[str], focus: bool = False
     ) -> tuple[str, str]:
@@ -101,9 +136,26 @@ class Explorer:
         panel = views.cell_header(info, rows.height) + views.cards(rows)
         return map_value(self.corpus, scores, cell, focus), panel
 
-    def surprise(self, sources: Sequence[str], languages: Sequence[str]) -> tuple[str, str, Scores]:
-        """A random place, flown to, with no search."""
-        return (*self.pick(self.corpus.surprise(self.rng), {}, sources, languages, focus=True), {})
+    def surprise(self, sources: Sequence[str], languages: Sequence[str]) -> tuple[str, str, Scores, str]:
+        """A random place, flown to, with no search; and the place, now selected."""
+        cell = self.corpus.surprise(self.rng)
+        return (*self.pick(cell, {}, sources, languages, focus=True), {}, cell)
+
+    def refresh(
+        self,
+        query: str,
+        other: str,
+        cell: str | None,
+        sources: Sequence[str],
+        languages: Sequence[str],
+        k: int = K,
+    ) -> tuple:
+        """After a filter changes: the search again, else the selected cell again, else nothing to redo."""
+        if query.strip() or other.strip():
+            return self.run(query, other, sources, languages, k)
+        if cell:
+            return (*self.pick(cell, {}, sources, languages), {})
+        return gr.skip(), gr.skip(), gr.skip()
 
 
 def _about(corpus: Corpus) -> str:
@@ -113,6 +165,8 @@ def _about(corpus: Corpus) -> str:
 from websites, OpenStreetMap descriptions, Wikipedia and Wikivoyage, each tied to the OpenStreetMap place
 it talks about. The map counts every one of them. Search and reading use a sample of {m["sentences"]:,},
 the same number per place and source, so quiet corners of the world show up too.
+
+{_method(corpus)}
 
 * **Data:** [GeoReSeT Corpus]({DATASET}) at revision `{m["revision"][:7]}`
   (Parquet, per source and language) · [code]({CODE})
@@ -124,7 +178,7 @@ the same number per place and source, so quiet corners of the world show up too.
 
 
 def _method(corpus: Corpus) -> str:
-    """How a search works, for the advanced panel."""
+    """How a search works."""
     model = corpus.manifest["model"]
     return f"""Queries are embedded with [`{model}`](https://huggingface.co/{model}) and the corpus' own
 instruction, then matched against each sentence's original text and its English translation;
@@ -132,28 +186,41 @@ a sentence counts once, with its better score. Each hexagon is an [H3](https://h
 of resolution {corpus.manifest["resolution"]}."""
 
 
-def _sources_and_languages(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown]:
+def _filters(corpus: Corpus) -> tuple[gr.CheckboxGroup, gr.Dropdown, gr.Slider]:
+    """Sources as pills, languages by name, and how many matches a search keeps."""
     sources = gr.CheckboxGroup(
-        [(label, key) for key, label in views.SOURCES.items()], label="Sources", info="None ticked: all."
+        [(label, key) for key, label in views.SOURCES.items()],
+        label="Sources",
+        info="None ticked: all.",
+        elem_id="gx-sources",
+        scale=3,
     )
     languages = gr.Dropdown(
         [(views.language_name(code), code) for code in corpus.languages],
         multiselect=True,
         label="Languages",
         info="Of the original sentence. Empty: all.",
+        scale=2,
     )
-    return sources, languages
+    k = gr.Slider(10, 1000, value=K, step=10, label="Matches", info="Closest sentences kept.", scale=1)
+    return sources, languages, k
+
+
+MAP = """<div class="gx-wrap"><div class="gx-map"></div>
+<div class="gx-layers" role="group" aria-label="Map colours">
+<button data-layer="density" class="on">Density</button><button data-layer="pca">PCA</button>
+<button data-layer="language">Language</button><button data-layer="source">Source</button></div>
+<button class="gx-alike" hidden>Places like this</button>
+<div class="gx-legend"></div></div>"""
 
 
 def blocks(explorer: Explorer) -> gr.Blocks:
     """The whole page."""
     corpus = explorer.corpus
 
-    def cells() -> list[tuple[str, int]]:
-        return corpus.map_cells()
-
     with gr.Blocks(title="GeoReSeT Corpus Explorer", fill_width=True) as demo:
         scores = gr.State({})
+        selected = gr.State(None)
         with gr.Row(elem_id="gx-hero"):
             gr.Markdown("# GeoReSeT Corpus Explorer\nWhat people write about the land, everywhere on Earth.")
             surprise = gr.Button("🎲 Surprise me", elem_id="gx-surprise", scale=0, variant="secondary")
@@ -162,17 +229,28 @@ def blocks(explorer: Explorer) -> gr.Blocks:
                 placeholder="Describe a landscape, in any language: “vineyards on terraced hillsides”",
                 show_label=False,
                 submit_btn="Search",
-                scale=1,
+                scale=3,
+            )
+            other = gr.Textbox(
+                placeholder="Compare with… (optional): “open-pit mine”",
+                show_label=False,
+                submit_btn="Compare",
+                elem_id="gx-other",
+                scale=2,
             )
         with gr.Row(elem_id="gx-chips"):
+            gr.HTML('<span class="gx-try">Try</span>', elem_classes="gx-try-box")
             chips = [gr.Button(text, size="sm", elem_classes="gx-chip") for text in EXAMPLES]
+        with gr.Row(elem_id="gx-filters", equal_height=True):
+            sources, languages, k = _filters(corpus)
         with gr.Row(equal_height=True):
             world = gr.HTML(
                 map_value(corpus),
-                html_template='<div class="gx-map"></div>',
+                html_template=MAP,
                 js_on_load=ASSETS.joinpath("map.js").read_text(),
                 head=LIBRARIES,
-                server_functions=[cells],
+                cells=corpus.map_cells(),  # ZeroGPU breaks gr.HTML server functions, so the cells ride along
+                names={code: views.language_name(code) for code in corpus.cells["language"].unique()},
                 elem_id="gx-world",
                 scale=3,
             )
@@ -182,27 +260,30 @@ def blocks(explorer: Explorer) -> gr.Blocks:
                 scale=2,
                 max_height=640,
             )
-        with gr.Accordion("Advanced", open=False, elem_id="gx-advanced"):
-            with gr.Row():
-                sources, languages = _sources_and_languages(corpus)
-                k = gr.Slider(10, 1000, value=K, step=10, label="Matches", info="Closest sentences kept.")
-            gr.Markdown(_method(corpus))
-        with gr.Accordion("About, download and cite", open=False, elem_id="gx-about"):
+        with gr.Accordion("About, method, download and cite", open=False, elem_id="gx-about"):
             gr.Markdown(_about(corpus))
 
         filters = [sources, languages]
-        search = (explorer.search, [query, *filters, k], [world, panel, scores])
+        search = (explorer.run, [query, other, *filters, k], [world, panel, scores])
         query.submit(*search)
+        other.submit(*search)
         for chip in chips:
             chip.click(lambda text=chip.value: text, outputs=query).then(*search)
+        for control in (*filters, k):
+            control.change(explorer.refresh, [query, other, selected, *filters, k], [world, panel, scores])
 
         def pick(
             scores: Scores, sources: list[str], languages: list[str], evt: gr.EventData
-        ) -> tuple[str, str]:
-            return explorer.pick(evt.cell, scores, sources, languages)
+        ) -> tuple[str, str, str]:
+            return (*explorer.pick(evt.cell, scores, sources, languages), evt.cell)
 
-        world.pick(pick, [scores, *filters], [world, panel])
-        surprise.click(explorer.surprise, filters, [world, panel, scores])
+        world.pick(pick, [scores, *filters], [world, panel, selected])
+
+        def similar(evt: gr.EventData) -> tuple[str, str]:
+            return explorer.similar(evt.cell)
+
+        world.similar(similar, None, [world, panel])
+        surprise.click(explorer.surprise, filters, [world, panel, scores, selected])
     return demo
 
 
@@ -223,8 +304,9 @@ THEME = gr.themes.Base(
 )
 
 
+DARK = "() => document.body.classList.add('dark')"  # the explorers are dark whatever the system theme
+
+
 def launch(demo: gr.Blocks) -> None:
-    """Serve ``demo`` with the explorers' dark theme, its style and the first-visit tour."""
-    demo.launch(
-        theme=THEME, css=ASSETS.joinpath("style.css").read_text(), js=ASSETS.joinpath("tour.js").read_text()
-    )
+    """Serve ``demo`` with the explorers' dark theme and style."""
+    demo.launch(theme=THEME, css=ASSETS.joinpath("style.css").read_text(), js=DARK)

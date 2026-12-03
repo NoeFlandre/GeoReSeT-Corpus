@@ -1,12 +1,29 @@
 // The world map: a MapLibre dark basemap with deck.gl H3 hexagons on top. Runs as the `js_on_load` of a
-// gr.HTML component (`element`, `props`, `trigger`, `watch` and `server` come from Gradio).
+// gr.HTML component (`element`, `props`, `trigger` and `watch` come from Gradio). `props.cells` holds one row
+// per cell, [cell, sentences, PCA colour or null, most frequent language, main source]; `props.names` the
+// languages' names.
 //
-// Layers: the density of relevant sentences per cell (log scale, additive blending: dense places glow), the
-// cells of the current search's matches, and the selected cell. Clicking a cell triggers `pick` with it.
-// `props.value` is a JSON string: {matches: [[cell, n, best], ...], selected: cell, focus: cell}.
-const { MapboxOverlay, H3HexagonLayer } = deck;
+// The layer buttons colour the cells by sentence density (log scale, additive blending: dense places glow),
+// by PCA, by language or by source. On top, from `props.value` (JSON): a search's matches, the places that
+// read like the selected one, or a comparison of two queries, each with a dot per cell so they show at world
+// zoom; and the selected cell. Clicking a cell triggers `pick`; "Places like this" triggers `similar`.
+const { MapboxOverlay, H3HexagonLayer, ScatterplotLayer } = deck;
 const RAMP = [[42, 10, 74], [106, 27, 154], [194, 24, 91], [255, 90, 54], [255, 176, 0], [255, 243, 176]];
 const MATCH = [255, 61, 139];
+const ALIKE = [34, 211, 238];
+const FIRST = [45, 212, 191];
+const SECOND = [255, 61, 139];
+const SOURCES = {
+  website: ["Website", [255, 176, 0]],
+  osm_description: ["OSM description", [126, 231, 135]],
+  wikipedia: ["Wikipedia", [121, 192, 255]],
+  wikivoyage: ["Wikivoyage", [210, 168, 255]],
+};
+const PALETTE = [
+  [255, 107, 107], [255, 217, 61], [107, 203, 119], [77, 150, 255], [199, 125, 255],
+  [255, 159, 28], [46, 196, 182], [241, 91, 181], [160, 196, 255], [230, 230, 230],
+];
+const OTHER = [90, 98, 114];
 const GLOW = { blend: true, blendColorOperation: "add", blendColorSrcFactor: "src-alpha", blendColorDstFactor: "one" };
 
 const map = new maplibregl.Map({
@@ -19,70 +36,129 @@ map.addControl(new maplibregl.NavigationControl({ showCompass: false }), "bottom
 const overlay = new MapboxOverlay({ interleaved: true, layers: [] });
 map.addControl(overlay);
 
-let cells = [];
-let top = 1;
+const cells = props.cells || [];
+const names = props.names || {};
+const sorted = cells.map((d) => d[1]).sort((a, b) => a - b);
+const top = sorted[Math.floor(sorted.length * 0.99)] || 1;
+const tally = {};
+cells.forEach((d) => { tally[d[3]] = (tally[d[3]] || 0) + 1; });
+const languages = Object.keys(tally).sort((a, b) => tally[b] - tally[a]).slice(0, PALETTE.length);
+let layer = "density";
 let labels;
 
-function colour(n) {
-  const t = Math.min(1, Math.log1p(n) / Math.log1p(top));
-  const x = t * (RAMP.length - 1);
+const share = (n) => Math.min(1, Math.log1p(n) / Math.log1p(top));
+const rgb = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+const center = (cell) => h3.cellToLatLng(cell).reverse();
+
+function ramp(n) {
+  const x = share(n) * (RAMP.length - 1);
   const i = Math.min(RAMP.length - 2, Math.floor(x));
-  const f = x - i;
-  const rgb = RAMP[i].map((a, j) => Math.round(a + (RAMP[i + 1][j] - a) * f));
-  return [...rgb, Math.round(110 + 145 * t)];
+  return RAMP[i].map((a, j) => Math.round(a + (RAMP[i + 1][j] - a) * (x - i)));
+}
+
+function colour(d) {
+  const alpha = Math.round(110 + 145 * share(d[1]));
+  if (layer === "pca") return d[2] ? [...rgb(d[2]), 235] : [0, 0, 0, 0];
+  if (layer === "language") return [...(PALETTE[languages.indexOf(d[3])] || OTHER), alpha];
+  if (layer === "source") return [...SOURCES[d[4]][1], alpha];
+  return [...ramp(d[1]), alpha];
 }
 
 function state() {
   try { return JSON.parse(props.value || "{}"); } catch { return {}; }
 }
 
-function tooltip({ object, layer }) {
-  if (!object) return null;
-  const text = layer.id === "matches"
-    ? `${object[1].toLocaleString()} match${object[1] === 1 ? "" : "es"} · best ${object[2].toFixed(2)}`
-    : `${object[1].toLocaleString()} relevant sentence${object[1] === 1 ? "" : "s"}`;
-  return { text, className: "gx-tooltip" };
+function tooltip({ object, layer: shown }) {
+  if (!object || !shown) return null;
+  const n = (v, unit) => `${v.toLocaleString()} ${unit}${v === 1 ? "" : "s"}`;
+  if (shown.id === "cells") {
+    const extra = layer === "language" ? ` · ${names[object[3]] || object[3]}`
+      : layer === "source" ? ` · mostly ${SOURCES[object[4]][0]}` : "";
+    return { text: n(object[1], "relevant sentence") + extra, className: "gx-tooltip" };
+  }
+  if (shown.id.startsWith("matches")) return { text: n(object[1], "match"), className: "gx-tooltip" };
+  return null;
+}
+
+// One overlay: hexagons, and a glowing dot on each so they show at world zoom.
+function overlayLayers(id, data, fill, radius) {
+  return [
+    new H3HexagonLayer({
+      id, data, beforeId: labels, getHexagon: (d) => d[0], getFillColor: fill, stroked: true,
+      getLineColor: [255, 255, 255, 120], lineWidthMinPixels: 1, extruded: false, pickable: true, parameters: GLOW,
+    }),
+    new ScatterplotLayer({
+      id: `${id}-dots`, data, getPosition: (d) => center(d[0]), getRadius: radius, radiusUnits: "pixels",
+      getFillColor: fill, stroked: true, getLineColor: [255, 255, 255, 200], lineWidthMinPixels: 1,
+      pickable: true, parameters: GLOW,
+    }),
+  ];
 }
 
 function render() {
-  const { matches = [], selected } = state();
+  const { matches = [], similar = [], compare = [], selected } = state();
+  const busy = matches.length + similar.length + compare.length > 0;
   const most = matches.reduce((m, d) => Math.max(m, d[1]), 1);
-  const searching = matches.length > 0;
+  const widest = compare.reduce((m, d) => Math.max(m, Math.abs(d[1])), 1e-6);
+  const lean = (d) => [...(d[1] >= 0 ? FIRST : SECOND), Math.round(80 + 175 * Math.abs(d[1]) / widest)];
   overlay.setProps({
     getTooltip: tooltip,
     onClick: ({ object }) => object && trigger("pick", { cell: object[0] }),
     layers: [
       new H3HexagonLayer({
-        id: "density", data: cells, beforeId: labels, getHexagon: (d) => d[0], getFillColor: (d) => colour(d[1]),
-        stroked: false, extruded: false, pickable: !searching, opacity: searching ? 0.25 : 0.9, parameters: GLOW,
-        updateTriggers: { getFillColor: top },
+        id: "cells", data: cells, beforeId: labels, getHexagon: (d) => d[0], getFillColor: colour,
+        stroked: false, extruded: false, pickable: true, opacity: busy ? 0.25 : 0.9,
+        parameters: layer === "density" ? GLOW : {}, updateTriggers: { getFillColor: layer },
       }),
-      new H3HexagonLayer({
-        id: "matches", data: matches, beforeId: labels, getHexagon: (d) => d[0],
-        getFillColor: (d) => [...MATCH, Math.round(110 + 145 * Math.sqrt(d[1] / most))],
-        getLineColor: [255, 190, 225, 220], lineWidthMinPixels: 1, stroked: true, extruded: false, pickable: true,
-        parameters: GLOW,
-      }),
+      ...overlayLayers("matches", matches, (d) => [...MATCH, Math.round(110 + 145 * Math.sqrt(d[1] / most))],
+        (d) => 3 + 7 * Math.sqrt(d[1] / most)),
+      ...overlayLayers("similar", similar, (d) => [...ALIKE, Math.round(60 + 195 * Math.max(0, d[1]))], 5),
+      ...overlayLayers("compare", compare, lean, (d) => 3 + 6 * Math.abs(d[1]) / widest),
       new H3HexagonLayer({
         id: "selected", data: selected ? [[selected]] : [], getHexagon: (d) => d[0], filled: false, stroked: true,
         extruded: false, getLineColor: [255, 255, 255, 255], lineWidthMinPixels: 2.5,
       }),
     ],
   });
+  element.querySelector(".gx-alike").hidden = !selected || compare.length > 0;
+  legend(matches.length > 0, similar.length > 0, compare.length > 0);
+}
+
+function swatch(colour, text, round) {
+  return `<span class="gx-swatch${round ? " gx-round" : ""}" style="background: rgb(${colour.join(",")})"></span>` +
+    `<span>${text}</span>`;
+}
+
+function legend(matches, similar, compare) {
+  const parts = {
+    density: '<span class="gx-ramp"></span><span>fewer → more sentences about the land</span>',
+    pca: "<span>PCA of each place's mean sentence vector: similar colours, similar sentences</span>",
+    language: languages.map((code, i) => swatch(PALETTE[i], names[code] || code)).join("") + swatch(OTHER, "other"),
+    source: Object.values(SOURCES).map(([text, colour]) => swatch(colour, text)).join(""),
+  };
+  let html = parts[layer];
+  if (matches) html += swatch(MATCH, "search matches", true);
+  if (similar) html += swatch(ALIKE, "places alike", true);
+  if (compare) html += swatch(FIRST, "first query", true) + swatch(SECOND, "second query", true);
+  element.querySelector(".gx-legend").innerHTML = html;
 }
 
 function focus() {
   const { focus: cell } = state();
-  if (!cell) return;
-  const [lat, lng] = h3.cellToLatLng(cell);
-  map.flyTo({ center: [lng, lat], zoom: Math.max(map.getZoom(), 5), speed: 1.4 });
+  if (cell) map.flyTo({ center: center(cell), zoom: Math.max(map.getZoom(), 5), speed: 1.4 });
 }
 
-map.on("load", async () => {
+element.querySelectorAll(".gx-layers button").forEach((button) => {
+  button.addEventListener("click", () => {
+    layer = button.dataset.layer;
+    element.querySelectorAll(".gx-layers button").forEach((b) => b.classList.toggle("on", b === button));
+    render();
+  });
+});
+element.querySelector(".gx-alike").addEventListener("click", () => trigger("similar", { cell: state().selected }));
+
+map.on("load", () => {
   labels = map.getStyle().layers.find((l) => l.type === "symbol")?.id;
-  cells = await server.cells();
-  const sorted = cells.map((d) => d[1]).sort((a, b) => a - b);
-  top = sorted[Math.floor(sorted.length * 0.99)] || 1;
   render();
   focus();
 });

@@ -71,3 +71,38 @@ def results_header(query: str, hits: int, cells: int) -> str:
         f'<p class="gx-muted">{count(hits, "closest sentence")} in {count(cells, "place")}, best first. '
         "Click a glowing cell to read what is written there.</p></div>"
     )
+
+
+def compare_header(first: str, second: str, places: int) -> str:
+    """Above a comparison: the two queries in their map colours."""
+    return (
+        f'<div class="gx-head"><h3><span class="gx-first">“{escape(first)}”</span> vs '
+        f'<span class="gx-second">“{escape(second)}”</span></h3>'
+        f'<p class="gx-muted">{count(places, "place")} matched either. Each is coloured by the one it leans '
+        "to, brighter the stronger. Below, the closest sentences to each.</p></div>"
+    )
+
+
+def columns(left: str, right: str) -> str:
+    """Two blocks side by side."""
+    return f'<div class="gx-columns"><div>{left}</div><div>{right}</div></div>'
+
+
+def similar_header(info: dict, places: int) -> str:
+    """Above the places that read like the selected one."""
+    return (
+        f'<div class="gx-head"><h3>{count(places, "place")} that read alike</h3>'
+        f'<p class="gx-muted">Closest to this cell ({count(info["relevant"], "sentence")}) by the mean of '
+        "their sentences' vectors. They glow cyan on the map; click one to read it.</p></div>"
+    )
+
+
+def place_cards(rows: pl.DataFrame) -> str:
+    """Each place's similarity and one of its sentences (``cell``, ``similarity``, ``text``...)."""
+    if rows.height == 0:
+        return '<p class="gx-empty">This cell has too few sampled sentences to compare.</p>'
+    return (
+        '<div class="gx-cards">'
+        + "".join(card({**row, "score": row["similarity"]}) for row in rows.iter_rows(named=True))
+        + "</div>"
+    )

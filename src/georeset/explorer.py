@@ -3,20 +3,27 @@
 ``build`` reads one release of the corpus and writes, into ``out``:
 
 * ``cells.parquet``: every H3 cell (resolution ``RESOLUTION``) holding relevant sentences, with their count
-  in total and per source over the whole release, and how many of them are in the sample;
+  in total and per source over the whole release, its most frequent language, and how many of them are in
+  the sample;
 * ``sentences.parquet``: the sample, ``SENTENCE_COLUMNS``, one row per distinct text. It holds the relevant
-  sentences with a vector in ``embeddings``, at most the same number per (cell, source) pair, chosen by
-  ``id`` (a hash, so an unbiased draw): sparse places and small sources keep all theirs;
+  sentences of at least ``MIN_CHARS`` with a vector in ``embeddings``, at most the same number per
+  (cell, source) pair, chosen by ``id`` (a hash, so an unbiased draw): sparse places and small sources
+  keep all theirs;
 * ``index.faiss``: up to two vectors per sampled sentence, its text's (``embeddings``) and its English
   translation's (``embeddings_en``), under ``vector_id(row, kind)``, both found by the SHA-256 of their text
   (``embed_queue.KEY_COLUMN``). A sentence already in English has one; so a query in any language meets a
   sentence in either;
+* ``places.parquet`` and ``places.npy``: each cell with at least ``PLACE_MIN`` sampled sentences, the PCA of
+  their mean text vectors (one per cell, unit length): the first three components as a colour (``r``,
+  ``g``, ``b``, each scaled between its 2nd and 98th percentile, as on the dataset card), and the first
+  ``PLACE_DIMS`` as unit vectors (float16, row for row), to find places that read alike;
 * ``manifest.json``: the release, and the model and instruction to embed queries with.
 
 The vectors are inner-product searchable (they are L2-normalised). ``FACTORY`` compresses them to a few
 hundred bytes each, so the same build scales from the sample to the whole corpus.
 """
 
+import contextlib
 import json
 from pathlib import Path
 
@@ -26,22 +33,26 @@ import polars as pl
 import pyarrow.compute as pc
 import pyarrow.dataset as ds
 from huggingface_hub import HfApi, SpaceHardware
+from huggingface_hub.errors import EntryNotFoundError
 
 from georeset.embed_queue import KEY_COLUMN
 from georeset.label import attach
 from georeset.label.text import sha256_text
-from georeset.publish import geo, themes
+from georeset.publish import geo, stats, themes
 
 RESOLUTION = geo.CELL_RESOLUTION
 SAMPLE = 1_500_000  # sentences in the sample
 FACTORY = "OPQ128,IVF4096,PQ128"  # 128 bytes per vector, rotated for PQ; about 3M vectors in 4096 lists
 TRAIN = 262_144  # vectors the index is trained on
+MIN_CHARS = 40  # shorter texts are mostly names and fragments ("Rice paddies."): counted, not sampled
 SOURCES = ("website", "osm_description", "wikipedia", "wikivoyage")
 SENTENCE_COLUMNS = (
     "id", "text", "text_en", "translation", "language", "source", "url", "name", "osm_tag",
     "lat", "lon", "cell",
 )  # fmt: skip
 TEXT, ENGLISH = 0, 1  # the kinds of vector of a sentence
+PLACE_MIN = 5  # sampled sentences a cell needs for a mean vector
+PLACE_DIMS = 128  # principal components kept to compare places
 
 
 def vector_id[T: (int, pl.Expr)](row: T, kind: int) -> T:
@@ -69,12 +80,14 @@ def _with_cells(rows: pl.DataFrame) -> pl.DataFrame:
 
 
 def cell_counts(rows: pl.LazyFrame) -> pl.DataFrame:
-    """Per cell: the relevant sentences, in total (``relevant``) and per source."""
+    """Per cell: the relevant sentences, in total (``relevant``) and per source; its top ``language``."""
     per_source = [(pl.col("source") == s).sum().cast(pl.Int64).alias(s) for s in SOURCES]
-    places = (
-        rows.group_by("lat", "lon").agg(pl.len().alias("relevant"), *per_source).collect(engine="streaming")
-    )
-    return _with_cells(places).drop("lat", "lon").group_by("cell").agg(pl.all().sum()).sort("cell")
+    spots = rows.group_by("lat", "lon", "language").agg(pl.len().alias("relevant"), *per_source)
+    placed = _with_cells(spots.collect(engine="streaming")).drop("lat", "lon")
+    languages = placed.group_by(hexagon="cell", language="language").agg(n=pl.col("relevant").sum())
+    top = stats.dominant_language(languages).rename({"hexagon": "cell"})
+    counts = placed.drop("language").group_by("cell").agg(pl.all().sum())
+    return counts.join(top, on="cell").sort("cell")
 
 
 def cap(sizes: np.ndarray, target: int) -> int:
@@ -92,11 +105,13 @@ def cap(sizes: np.ndarray, target: int) -> int:
 def sample(rows: pl.LazyFrame, embeddings: Path, target: int = SAMPLE) -> pl.DataFrame:
     """At most ``cap`` texts with a vector per (cell, source), the smallest ``id``s; sorted by ``id``.
 
-    A text written more than once counts once, at the row with its smallest ``id``.
+    A text written more than once counts once, at the row with its smallest ``id``; texts shorter than
+    ``MIN_CHARS`` are left out.
     """
     embedded = pl.scan_parquet(embeddings / "*.parquet").select(text_sha256=KEY_COLUMN["embeddings"])
     pool = (
-        rows.join(embedded, on="text_sha256", how="semi")
+        rows.filter(pl.col("text").str.len_chars() >= MIN_CHARS)
+        .join(embedded, on="text_sha256", how="semi")
         .select("id", "text_sha256", "source", "lat", "lon")
         .collect(engine="streaming")
     )
@@ -154,6 +169,29 @@ def read_index(path: Path):
     return faiss.read_index(str(path))
 
 
+def places(
+    sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray, minimum: int = PLACE_MIN
+) -> tuple[pl.DataFrame, np.ndarray]:
+    """Cells with ``minimum`` sampled texts: PCA colour (``r``, ``g``, ``b``) and ``PLACE_DIMS`` vector."""
+    text = ids % 2 == TEXT
+    frame = pl.DataFrame({"cell": sentences["cell"][ids[text] // 2], "at": np.flatnonzero(text)})
+    groups = frame.group_by("cell").agg("at").filter(pl.col("at").list.len() >= minimum).sort("cell")
+    if groups.height < 2:  # no PCA without two places
+        empty = pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)})
+        return empty, np.zeros((0, 0), np.float16)
+    means = np.stack([matrix[at.to_numpy()].mean(axis=0) for at in groups["at"]])
+    means /= np.linalg.norm(means, axis=1, keepdims=True)
+    centred = means - means.mean(axis=0)
+    _, spread, axes = np.linalg.svd(centred, full_matrices=False)
+    kept = min(PLACE_DIMS, int((spread > 1e-6 * spread[0]).sum()))  # no axis along which places do not differ
+    scores = centred @ axes[:kept].T
+    first = np.pad(scores[:, :3], ((0, 0), (0, max(0, 3 - scores.shape[1]))))
+    rgb = np.round(stats.unit_scale(first) * 255).astype(np.uint8)
+    colours = pl.DataFrame({"cell": groups["cell"], "r": rgb[:, 0], "g": rgb[:, 1], "b": rgb[:, 2]})
+    unit = scores / np.maximum(np.linalg.norm(scores, axis=1, keepdims=True), 1e-12)
+    return colours, unit.astype(np.float16)
+
+
 def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory: str = FACTORY) -> dict:
     """Every file of the explorer's data into ``out``, from the release downloaded in ``release``."""
     import faiss
@@ -167,11 +205,15 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
     cells.write_parquet(out / "cells.parquet")
     ids, matrix = vectors(sentences, release)
     faiss.write_index(index(matrix, ids, factory), str(out / "index.faiss"))
+    colours, alike = places(sentences, ids, matrix)
+    colours.write_parquet(out / "places.parquet")
+    np.save(out / "places.npy", alike)
     manifest = {
         "revision": revision,
         "resolution": RESOLUTION,
         "sentences": sentences.height,
         "vectors": len(ids),
+        "places": colours.height,
         "factory": factory,
         "model": themes.MODEL,
         "prompt": themes.PROMPT,
@@ -182,20 +224,40 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
 
 
 SPACE = "NoeFlandre/GeoReSeT-Corpus-Explorer"
+DATA_REPO = "NoeFlandre/GeoReSeT-Corpus-Explorer-data"
 APP = ("README.md", "app.py", "requirements.txt", "explorer/**")  # what the Space runs, from ``space/``
+DATA_CARD = """---
+license: other
+pretty_name: GeoReSeT Corpus Explorer data
+tags: [geospatial, openstreetmap, land-use, multilingual]
+---
+
+# GeoReSeT Corpus Explorer data
+
+What the [GeoReSeT Corpus Explorer](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Corpus-Explorer) Space
+reads, built from [GeoReSeT Corpus](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) at revision
+`{revision}`:
+
+* `cells.parquet`: each H3 cell of resolution {resolution} with relevant sentences, counted in total and per
+  source.
+* `sentences.parquet`: a sample of {sentences:,} relevant sentences, with their text and English translation.
+* `index.faiss`: vectors of those sentences, for search.
+* `places.parquet` and `places.npy`: colours and vectors that show which places read alike.
+* `manifest.json`: the corpus revision, and the model and instruction used for queries.
+
+Licenses are those of the sentences' sources; see the corpus card.
+"""
 
 
-def publish(app: Path, data: Path, space: str = SPACE) -> str:
-    """Upload the app (``APP`` of ``app``) and its ``data`` to the ZeroGPU Space ``space``, made if missing.
-
-    Files the app no longer has are deleted from the Space, and ``data/`` is replaced as a whole.
-    """
+def publish_app(app: Path, space: str = SPACE) -> str:
+    """Upload the Space's code (``APP`` of ``app``) to ``space``, created if missing; drop its old data."""
     api = HfApi()
     api.create_repo(
         space, repo_type="space", space_sdk="gradio", space_hardware=SpaceHardware.ZERO_A10G, exist_ok=True
     )
-    revision = json.loads((data / "manifest.json").read_text())["revision"]
-    api.upload_folder(
+    with contextlib.suppress(EntryNotFoundError):  # nothing to drop: the Space never had data
+        api.delete_folder("data", repo_id=space, repo_type="space", commit_message="Data moved")
+    info = api.upload_folder(
         folder_path=app,
         repo_id=space,
         repo_type="space",
@@ -203,12 +265,24 @@ def publish(app: Path, data: Path, space: str = SPACE) -> str:
         delete_patterns=list(APP),
         commit_message="App",
     )
-    info = api.upload_folder(
+    return str(info.commit_url)
+
+
+def publish_data(data: Path, repo: str = DATA_REPO) -> str:
+    """Upload the explorer's ``data`` (``explorer-build``) to the dataset ``repo``, with its card."""
+    manifest = json.loads((data / "manifest.json").read_text())
+    card = DATA_CARD.format(
+        revision=manifest["revision"][:7],
+        resolution=manifest["resolution"],
+        sentences=manifest["sentences"],
+    )
+    (data / "README.md").write_text(card)
+    api = HfApi()
+    api.create_repo(repo, repo_type="dataset", exist_ok=True)
+    info = api.upload_folder(  # one commit for the whole folder: a few requests, not one per file
         folder_path=data,
-        path_in_repo="data",
-        repo_id=space,
-        repo_type="space",
-        delete_patterns=["*"],
-        commit_message=f"Data from the corpus at {revision[:7]}",
+        repo_id=repo,
+        repo_type="dataset",
+        commit_message=f"Data from the corpus at {manifest['revision'][:7]}",
     )
     return str(info.commit_url)
