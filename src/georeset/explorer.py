@@ -175,12 +175,13 @@ def places(
     ids: np.ndarray,
     matrix: np.ndarray,
     minimum: int = PLACE_MIN,
-    scope: pl.Expr = pl.lit(True),
+    scope: pl.Expr | None = None,
 ) -> tuple[pl.DataFrame, np.ndarray]:
     """Cells with ``minimum`` sampled texts within ``scope``: PCA colour (``r``, ``g``, ``b``) and the
     ``PLACE_DIMS`` vector (the vectors are only meaningful for the whole sample)."""
     text = ids % 2 == TEXT
-    kept = sentences.with_columns(keep=scope)["keep"].to_numpy()[ids // 2]
+    keep = pl.lit(True) if scope is None else scope
+    kept = sentences.with_columns(keep=keep)["keep"].to_numpy()[ids // 2]
     chosen = text & kept
     frame = pl.DataFrame({"cell": sentences["cell"][ids[chosen] // 2], "at": np.flatnonzero(chosen)})
     groups = frame.group_by("cell").agg("at").filter(pl.col("at").list.len() >= minimum).sort("cell")
@@ -202,7 +203,9 @@ def places(
 
 def breakdown(rows: pl.LazyFrame) -> pl.DataFrame:
     """Per cell, source and language: its relevant sentences, so the layers can follow the filters."""
-    spots = rows.group_by("lat", "lon", "source", "language").agg(relevant=pl.len()).collect(engine="streaming")
+    spots = (
+        rows.group_by("lat", "lon", "source", "language").agg(relevant=pl.len()).collect(engine="streaming")
+    )
     return _with_cells(spots).group_by("cell", "source", "language").agg(pl.col("relevant").sum())
 
 
@@ -210,7 +213,9 @@ def scoped_places(sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray) 
     """The PCA colours of each source and of the ``SCOPED_LANGUAGES`` most sampled languages, as ``scope``
     (``source:wikipedia``, ``language:fra_Latn``), ``cell``, ``r``, ``g``, ``b``."""
     languages = sentences.group_by("language").len().sort("len", descending=True).head(SCOPED_LANGUAGES)
-    scopes = [("source", "source", s) for s in SOURCES] + [("language", "language", c) for c in languages["language"]]
+    scopes = [("source", "source", s) for s in SOURCES] + [
+        ("language", "language", c) for c in languages["language"]
+    ]
     parts = []
     for kind, column, value in scopes:
         colours, _ = places(sentences, ids, matrix, scope=pl.col(column) == value)

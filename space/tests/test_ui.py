@@ -89,7 +89,11 @@ def test_a_filter_change_redoes_the_search_else_the_selected_cell_else_nothing(e
     assert "Wheat fields" in panel and "Des vignes" not in panel and scores == {}
     assert json.loads(world)["selected"] == cell(PARIS)
     world, panel, scores = explorer.refresh("", "", None, [], [])
-    assert json.loads(world)["cells"] and isinstance(panel, type(gr.skip())) and isinstance(scores, type(gr.skip()))
+    assert (
+        json.loads(world)["cells"]
+        and isinstance(panel, type(gr.skip()))
+        and isinstance(scores, type(gr.skip()))
+    )
 
 
 def test_two_queries_compare_and_one_searches(explorer):
@@ -132,7 +136,9 @@ def test_clear_puts_the_plain_map_back_and_forgets_the_search_and_selection(expl
 def test_the_page_has_a_clear_button_that_resets_the_search(explorer):
     demo = ui.blocks(explorer)
     assert any(d.name == "clear" for d in demo.fns.values())
-    assert [b.elem_id for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-clear"] == ["gx-clear"]
+    assert [b.elem_id for b in demo.blocks.values() if getattr(b, "elem_id", None) == "gx-clear"] == [
+        "gx-clear"
+    ]
 
 
 def test_the_map_state_carries_the_filtered_layers_and_the_pca_label(explorer):

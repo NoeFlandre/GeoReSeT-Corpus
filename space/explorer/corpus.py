@@ -68,17 +68,23 @@ class Corpus:
         rows = _filter(self.breakdown, sources, languages)
         totals = rows.group_by("cell").agg(relevant=pl.col("relevant").sum())
         top = {
-            name: rows.group_by("cell", name).agg(n=pl.col("relevant").sum())
+            name: rows.group_by("cell", name)
+            .agg(n=pl.col("relevant").sum())
             .sort(["n", name], descending=[True, False])
             .unique("cell", keep="first", maintain_order=True)
             .select("cell", name)
             for name in ("language", "source")
         }
-        colours = self.colours.filter(pl.col("scope") == self.pca_scope(sources, languages)).select("cell", "pca")
+        colours = self.colours.filter(pl.col("scope") == self.pca_scope(sources, languages)).select(
+            "cell", "pca"
+        )
         out = totals.join(top["language"], on="cell").join(top["source"], on="cell")
-        return out.join(colours, on="cell", how="left").sort("relevant", descending=True).select(
-            "cell", "relevant", "pca", "language", "source"
-        ).rows()
+        return (
+            out.join(colours, on="cell", how="left")
+            .sort("relevant", descending=True)
+            .select("cell", "relevant", "pca", "language", "source")
+            .rows()
+        )
 
     def similar(self, cell: str, k: int = 40) -> pl.DataFrame:
         """The ``k`` places whose sentences read most like ``cell``'s (``cell``, ``similarity``), closest

@@ -85,7 +85,9 @@ def data(tmp_path: Path) -> Path:
         {
             "scope": ["source:wikipedia", "language:fra_Latn"],
             "cell": [cell(PARIS), cell(PARIS)],
-            "r": [200, 10], "g": [0, 20], "b": [0, 30],
+            "r": [200, 10],
+            "g": [0, 20],
+            "b": [0, 30],
         },
         schema={"scope": pl.String, "cell": pl.String, "r": pl.UInt8, "g": pl.UInt8, "b": pl.UInt8},
     ).write_parquet(tmp_path / "scoped_places.parquet")

@@ -114,7 +114,11 @@ class Explorer:
         """The map with the matches of ``query``, the matches as cards, and their scores for later clicks."""
         query = query.strip()
         if not query:
-            return map_value(self.corpus, sources, languages), '<p class="gx-empty">Type what a place looks like.</p>', {}
+            return (
+                map_value(self.corpus, sources, languages),
+                '<p class="gx-empty">Type what a place looks like.</p>',
+                {},
+            )
         hits = self.corpus.search(self.encode(query), int(k), sources, languages)
         scores = dict(zip(hits["row"].to_list(), hits["score"].to_list(), strict=True))
         head = views.results_header(query, hits.height, self.corpus.per_cell(hits).height)
@@ -184,7 +188,9 @@ class Explorer:
             return (*self.pick(cell, {}, sources, languages), {})
         return map_value(self.corpus, sources, languages), gr.skip(), gr.skip()
 
-    def clear(self, sources: Sequence[str], languages: Sequence[str]) -> tuple[str, str, Scores, None, str, str]:
+    def clear(
+        self, sources: Sequence[str], languages: Sequence[str]
+    ) -> tuple[str, str, Scores, None, str, str]:
         """The plain map under the filters: no search, no selection, empty search boxes."""
         return map_value(self.corpus, sources, languages), HINT, {}, None, "", ""
 
