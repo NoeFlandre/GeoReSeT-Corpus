@@ -305,3 +305,15 @@ def test_places_with_too_few_texts_are_left_out(tmp_path):
     _shard(emb, "train-00000.parquet", [("a", e[0]), ("b", e[1])])
     cells, means = explorer.full_means(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
     assert cells == [] and means.shape == (0, 0)
+
+
+def test_each_resolution_column_holds_cells_of_that_resolution():
+    sentences = pl.DataFrame(
+        {"lat": [PARIS[0], LYON[0]], "lon": [PARIS[1], LYON[1]], "cell": [_cell(PARIS), _cell(LYON)]}
+    )
+    out = explorer.with_resolutions(sentences)
+    for r in explorer.RESOLUTIONS:
+        if r != explorer.RESOLUTION:
+            column = out[f"cell_r{r}"].to_list()
+            assert [h3.get_resolution(c) for c in column] == [r, r]
+    assert out["cell"].to_list() == [_cell(PARIS), _cell(LYON)]
