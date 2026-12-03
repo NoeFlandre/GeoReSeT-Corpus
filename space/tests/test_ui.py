@@ -207,3 +207,9 @@ def test_the_map_names_its_resolution_and_counts_at_it(explorer):
 def test_a_coarse_cell_lists_the_sentences_inside_it(explorer):
     world, panel = explorer.pick(cell_at(PARIS, COARSE), {}, [], [], resolution=COARSE)
     assert "Des vignes en terrasses" in panel and json.loads(world)["resolution"] == COARSE
+
+
+def test_places_like_this_wait_for_the_maps_own_detail(explorer):
+    world, panel = explorer.similar(cell(PARIS), [], [], COARSE)
+    assert "map&#x27;s own detail" in panel or "map's own detail" in panel
+    assert json.loads(world)["resolution"] == COARSE
