@@ -52,15 +52,19 @@ class Corpus:
         self.colours = colours.select("scope", "cell", pca=pl.Series(hexes, dtype=pl.String))
         self.scopes = set(self.colours["scope"].unique().to_list())
 
-    def pca_scope(self, sources: Sequence[str], languages: Sequence[str]) -> str:
-        """Which PCA colours the filters show: one source or one language picked, else all sentences."""
-        if len(sources) == 1 and not languages:
-            scope = f"source:{sources[0]}"
-        elif len(languages) == 1 and not sources:
+    def pca_scope(self, sources: Sequence[str], languages: Sequence[str]) -> str | None:
+        """The PCA colours the filters show: all sentences (no filter, or every source), a set of sources, or
+        one language. ``None`` when the filters have no PCA of their own (several languages, or a mix)."""
+        sources = [] if set(sources) == set(SOURCES) else sorted(sources)
+        if not sources and not languages:
+            return "all"
+        if sources and not languages:
+            scope = f"sources:{'+'.join(sources)}"
+        elif languages and not sources and len(languages) == 1:
             scope = f"language:{languages[0]}"
         else:
-            return "all"
-        return scope if scope in self.scopes else "all"
+            return None
+        return scope if scope in self.scopes else None
 
     def layers(self, sources: Sequence[str] = (), languages: Sequence[str] = ()) -> list[tuple]:
         """The map's layers for the sentences the filters keep, one row per cell: ``(cell, relevant
@@ -75,7 +79,7 @@ class Corpus:
             .select("cell", name)
             for name in ("language", "source")
         }
-        colours = self.colours.filter(pl.col("scope") == self.pca_scope(sources, languages)).select(
+        colours = self.colours.filter(pl.col("scope") == (self.pca_scope(sources, languages) or "")).select(
             "cell", "pca"
         )
         out = totals.join(top["language"], on="cell").join(top["source"], on="cell")
@@ -86,14 +90,19 @@ class Corpus:
             .rows()
         )
 
-    def similar(self, cell: str, k: int = 40) -> pl.DataFrame:
-        """The ``k`` places whose sentences read most like ``cell``'s (``cell``, ``similarity``), closest
-        first; none when ``cell`` has too few sampled sentences for a mean."""
+    def similar(
+        self, cell: str, sources: Sequence[str] = (), languages: Sequence[str] = (), k: int = 40
+    ) -> pl.DataFrame:
+        """The ``k`` places the filters keep whose sentences read most like ``cell``'s (``cell``,
+        ``similarity``), closest first; none when ``cell`` has too few sampled sentences for a mean."""
         at = self.places.filter(pl.col("cell") == cell)["at"]
         if at.len() == 0:
             return pl.DataFrame(schema={"cell": pl.String, "similarity": pl.Float32})
         scores = self.alike @ self.alike[at[0]]
-        found = self.places.select("cell", similarity=pl.Series(scores)).filter(pl.col("cell") != cell)
+        kept = [row[0] for row in self.layers(sources, languages)]
+        found = self.places.select("cell", similarity=pl.Series(scores)).filter(
+            (pl.col("cell") != cell) & pl.col("cell").is_in(kept)
+        )
         return found.sort("similarity", descending=True).head(k)
 
     def compare(
@@ -119,10 +128,19 @@ class Corpus:
         lean = both.with_columns(lean=pl.col("first") - pl.col("second"))
         return lean.sort(["lean", "cell"], descending=[True, False])
 
-    def cell_info(self, cell: str) -> dict | None:
-        """A cell's counts over the whole release, or ``None`` for a cell without relevant sentences."""
-        row = self.cells.filter(pl.col("cell") == cell)
-        return row.row(0, named=True) if row.height else None
+    def has_cell(self, cell: str) -> bool:
+        """Whether ``cell`` holds any relevant sentence of the release."""
+        return self.cells.filter(pl.col("cell") == cell).height > 0
+
+    def cell_info(self, cell: str, sources: Sequence[str] = (), languages: Sequence[str] = ()) -> dict | None:
+        """A cell's relevant sentences the filters keep, in total (``relevant``) and per source; ``None``
+        when there are none."""
+        rows = _filter(self.breakdown.filter(pl.col("cell") == cell), sources, languages)
+        if rows.height == 0:
+            return None
+        info = {"relevant": int(rows["relevant"].sum())}
+        info.update({s: int(rows.filter(pl.col("source") == s)["relevant"].sum()) for s in SOURCES})
+        return info
 
     def in_cell(
         self, cell: str, sources: Sequence[str] | None = None, languages: Sequence[str] | None = None
@@ -150,7 +168,12 @@ class Corpus:
         cells = hits.group_by("cell").agg(n=pl.len().cast(pl.Int64), best=pl.col("score").max())
         return cells.sort(["n", "best"], descending=True)
 
-    def surprise(self, rng: np.random.Generator) -> str:
-        """A random cell with sampled sentences, every such cell as likely."""
-        cells = self.cells.filter(pl.col("sampled") > 0)["cell"]
+    def surprise(
+        self, rng: np.random.Generator, sources: Sequence[str] = (), languages: Sequence[str] = ()
+    ) -> str | None:
+        """A random cell with a sampled sentence the filters keep, every such cell as likely; ``None`` when
+        there is none."""
+        cells = _filter(self.sentences, sources, languages)["cell"].unique().sort()
+        if cells.len() == 0:
+            return None
         return str(cells[int(rng.integers(cells.len()))])

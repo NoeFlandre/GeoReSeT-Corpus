@@ -24,6 +24,7 @@ hundred bytes each, so the same build scales from the sample to the whole corpus
 """
 
 import contextlib
+import itertools
 import json
 from pathlib import Path
 
@@ -209,17 +210,23 @@ def breakdown(rows: pl.LazyFrame) -> pl.DataFrame:
     return _with_cells(spots).group_by("cell", "source", "language").agg(pl.col("relevant").sum())
 
 
-def scoped_places(sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray) -> pl.DataFrame:
-    """The PCA colours of each source and of the ``SCOPED_LANGUAGES`` most sampled languages, as ``scope``
-    (``source:wikipedia``, ``language:fra_Latn``), ``cell``, ``r``, ``g``, ``b``."""
-    languages = sentences.group_by("language").len().sort("len", descending=True).head(SCOPED_LANGUAGES)
-    scopes = [("source", "source", s) for s in SOURCES] + [
-        ("language", "language", c) for c in languages["language"]
+def scope_list(sentences: pl.DataFrame) -> list[tuple[str, pl.Expr]]:
+    """The scopes with a PCA of their own, as (name, rows): every set of one to three sources (named
+    ``sources:a+b``, sorted), and the ``SCOPED_LANGUAGES`` most sampled languages (``language:x``)."""
+    combos = [c for r in range(1, len(SOURCES)) for c in itertools.combinations(sorted(SOURCES), r)]
+    by_source = [(f"sources:{'+'.join(c)}", pl.col("source").is_in(list(c))) for c in combos]
+    top = sentences.group_by("language").len().sort("len", descending=True).head(SCOPED_LANGUAGES)
+    return by_source + [(f"language:{code}", pl.col("language") == code) for code in top["language"]]
+
+
+def scoped_places(
+    sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray, chosen: list[tuple[str, pl.Expr]]
+) -> pl.DataFrame:
+    """The PCA colours of each chosen scope: ``scope``, ``cell``, ``r``, ``g``, ``b``."""
+    parts = [
+        places(sentences, ids, matrix, scope=rows)[0].with_columns(scope=pl.lit(name))
+        for name, rows in chosen
     ]
-    parts = []
-    for kind, column, value in scopes:
-        colours, _ = places(sentences, ids, matrix, scope=pl.col(column) == value)
-        parts.append(colours.with_columns(scope=pl.lit(f"{kind}:{value}")))
     return pl.concat(parts).select("scope", "cell", "r", "g", "b")
 
 
@@ -237,7 +244,7 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
     ids, matrix = vectors(sentences, release)
     faiss.write_index(index(matrix, ids, factory), str(out / "index.faiss"))
     colours, alike = places(sentences, ids, matrix)
-    scoped_places(sentences, ids, matrix).write_parquet(out / "scoped_places.parquet")
+    scoped_places(sentences, ids, matrix, scope_list(sentences)).write_parquet(out / "scoped_places.parquet")
     breakdown(rows).write_parquet(out / "breakdown.parquet")
     colours.write_parquet(out / "places.parquet")
     np.save(out / "places.npy", alike)

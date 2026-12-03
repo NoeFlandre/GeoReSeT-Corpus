@@ -49,7 +49,7 @@ def test_picking_a_cell_lists_its_sentences_with_the_last_matches_first(explorer
 
 def test_picking_an_empty_cell_says_so(explorer):
     world, panel = explorer.pick("8a2a1072b59ffff", {}, [], [])
-    assert "No relevant sentence here" in panel
+    assert "No sentence here matches these filters" in panel
     assert json.loads(world)["selected"] is None
 
 
@@ -144,7 +144,7 @@ def test_the_page_has_a_clear_button_that_resets_the_search(explorer):
 def test_the_map_state_carries_the_filtered_layers_and_the_pca_label(explorer):
     state = json.loads(ui.map_value(explorer.corpus, ["wikipedia"], []))
     assert state["cells"] == [[cell(PARIS), 40, "#c80000", "eng_Latn", "wikipedia"]]
-    assert state["pca_scope"] == "source:wikipedia" and state["pca_label"] == "Wikipedia"
+    assert state["pca_scope"] == "sources:wikipedia" and state["pca_label"] == "Wikipedia"
     french = json.loads(ui.map_value(explorer.corpus, [], ["fra_Latn"]))
     assert french["pca_scope"] == "language:fra_Latn" and french["pca_label"] == "French"
     everything = json.loads(ui.map_value(explorer.corpus))
@@ -155,3 +155,44 @@ def test_changing_a_filter_redraws_the_map_even_without_a_search(explorer):
     world, panel, scores = explorer.refresh("", "", None, ["wikipedia"], [])
     assert [c[0] for c in json.loads(world)["cells"]] == [cell(PARIS)]
     assert panel is not None and scores is not None
+
+
+def test_surprise_respects_the_language_filter(explorer):
+    for _ in range(5):
+        *_, chosen = explorer.surprise([], ["eng_Latn"])
+        assert chosen == cell(PARIS)
+
+
+def test_the_header_counts_only_what_the_filters_keep(explorer):
+    _, panel = explorer.pick(cell(PARIS), {}, ["wikipedia"], [])
+    assert "40 relevant sentences in this cell" in panel and "Wikipedia 40" in panel
+    world, panel = explorer.pick(cell(LYON), {}, ["wikipedia"], [])
+    assert "No sentence here matches these filters" in panel and json.loads(world)["selected"] == cell(LYON)
+
+
+def test_several_sources_colour_by_their_own_pca_and_say_so(explorer):
+    state = json.loads(ui.map_value(explorer.corpus, ["website", "wikipedia"], []))
+    assert state["pca_scope"] == "sources:website+wikipedia"
+    assert state["pca_label"] == "Website and Wikipedia"
+
+
+def test_several_languages_have_no_pca_to_show(explorer):
+    state = json.loads(ui.map_value(explorer.corpus, [], ["fra_Latn", "eng_Latn"]))
+    assert state["pca_scope"] is None and state["pca_label"] is None
+    assert {c[2] for c in state["cells"]} == {None}
+
+
+def test_similar_places_are_only_those_the_filters_keep(explorer):
+    world, _ = explorer.similar(cell(PARIS), ["wikipedia"], [])
+    assert json.loads(world)["similar"] == []
+
+
+def test_a_scope_is_named_for_each_count_of_sources(explorer):
+    assert ui._scope_label("sources:wikipedia") == "Wikipedia"
+    assert ui._scope_label("sources:website+wikipedia+wikivoyage") == "Website, Wikipedia and Wikivoyage"
+
+
+def test_surprise_with_no_place_in_the_filters_says_so(explorer):
+    world, panel, scores, chosen = explorer.surprise([], ["rus_Cyrl"])
+    assert "nothing to surprise you with" in panel and chosen is None and scores == {}
+    assert json.loads(world)["selected"] is None

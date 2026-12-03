@@ -51,9 +51,12 @@ def test_matches_per_cell_count_hits_and_keep_the_best_score(corpus):
     ]
 
 
-def test_surprise_picks_a_cell_with_sampled_sentences(corpus):
-    picks = {corpus.surprise(np.random.default_rng(seed)) for seed in range(20)}
+def test_surprise_picks_a_cell_with_a_sampled_sentence_under_the_filters(corpus):
+    picks = {corpus.surprise(np.random.default_rng(seed), [], []) for seed in range(20)}
     assert picks == {cell(PARIS), cell(LYON)}
+    english = {corpus.surprise(np.random.default_rng(seed), [], ["eng_Latn"]) for seed in range(20)}
+    assert english == {cell(PARIS)}  # only Paris has a sampled English sentence
+    assert corpus.surprise(np.random.default_rng(0), ["wikipedia"], []) == cell(PARIS)
 
 
 def test_the_corpus_knows_its_languages_cells_and_totals(corpus):
@@ -66,10 +69,14 @@ def test_the_corpus_knows_its_languages_cells_and_totals(corpus):
     ]
     assert corpus.cell_info(cell(LYON))["website"] == 40
     assert corpus.cell_info("unknown") is None
+    assert corpus.cell_info(cell(PARIS), ["wikipedia"])["relevant"] == 40
+    assert corpus.cell_info(cell(PARIS), ["wikipedia"])["website"] == 0
+    assert corpus.cell_info(cell(LYON), ["wikipedia"]) is None
 
 
 def test_similar_places_are_the_closest_mean_vectors_but_the_place_itself(corpus):
     alike = corpus.similar(cell(PARIS))
+    assert corpus.similar(cell(PARIS), ["wikipedia"]).height == 0  # Lyon has no Wikipedia sentence
     assert alike["cell"].to_list() == [cell(LYON)]
     assert alike["similarity"][0] == pytest.approx(0.6, abs=1e-3)
     assert corpus.similar("unknown").height == 0
@@ -94,14 +101,15 @@ def test_layers_follow_the_source_and_language_filters(corpus):
     assert only_french[cell(PARIS)][1] == 80 and only_french[cell(LYON)][1] == 40
 
 
-def test_the_pca_follows_one_source_or_one_language_else_all(corpus):
+def test_the_pca_follows_the_sources_or_one_language_and_is_off_otherwise(corpus):
     assert corpus.pca_scope([], []) == "all"
-    assert corpus.pca_scope(["wikipedia"], []) == "source:wikipedia"
+    assert corpus.pca_scope(["wikipedia"], []) == "sources:wikipedia"
+    assert corpus.pca_scope(["wikipedia", "website"], []) == "sources:website+wikipedia"
+    assert corpus.pca_scope(["website", "osm_description", "wikipedia", "wikivoyage"], []) == "all"
     assert corpus.pca_scope([], ["fra_Latn"]) == "language:fra_Latn"
-    assert corpus.pca_scope(["website", "wikipedia"], []) == "all"
-    assert corpus.pca_scope(["wikipedia"], ["fra_Latn"]) == "all"
-    assert corpus.pca_scope([], ["rus_Cyrl"]) == "all"  # not one of the precomputed languages
+    assert corpus.pca_scope(["wikipedia"], ["fra_Latn"]) is None
+    assert corpus.pca_scope([], ["fra_Latn", "eng_Latn"]) is None
+    assert corpus.pca_scope(["website"], []) is None  # not precomputed in this fixture
     paris_wiki = {row[0]: row[2] for row in corpus.layers(["wikipedia"], [])}
     assert paris_wiki[cell(PARIS)] == "#c80000"
-    paris_all = {row[0]: row[2] for row in corpus.layers([], [])}
-    assert paris_all[cell(PARIS)] is not None
+    assert {row[2] for row in corpus.layers(["website"], ["fra_Latn"])} == {None}
