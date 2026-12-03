@@ -12,7 +12,7 @@ configs: [{"config_name": "all", "data_files": [{"split": "train", "path": "data
 
 # GeoReSeT Corpus
 
-**10 sentences in 1 languages, tied to 7 OpenStreetMap polygons in 2 regions, each labelled for land-use / land-cover relevance by an LLM.** English text comes with them: 7 sentences machine-translated with NLLB-200 and 3 already in English (see [English translations](#english-translations)).
+**10 sentences in 1 languages, tied to 7 OpenStreetMap polygons in 2 regions, each labelled for land-use / land-cover relevance by two LLMs.** English text comes with them: 7 sentences machine-translated with NLLB-200 and 3 already in English (see [English translations](#english-translations)).
 
 Sentences come from the websites, `description` tags and Wikipedia / Wikivoyage articles linked to OpenStreetMap polygons. Every row is one sentence with a boolean `landuse` label, the language, and the location of the polygon it describes. Polygon shapes are in a separate `polygons` table.
 
@@ -58,7 +58,7 @@ english = load_dataset("me/data", split="train").select_columns(["id", "text_en"
 
 ![Wikipedia and Wikivoyage sentences per H3 cell](assets/map_wikimedia.png)
 
-**Sentences the LLM labelled relevant** (`landuse` is true):
+**Sentences LFM2.5 labelled relevant** (`landuse` is true):
 
 ![Sentences labelled relevant per H3 cell](assets/map_landuse.png)
 
@@ -87,7 +87,7 @@ Polygon areas, over all 7 polygons:
 |---|---|---|
 | `id` | string | Stable id of the sentence (128-bit hex) |
 | `text` | string | The sentence, byte-exact as labelled |
-| `landuse` | bool | The sentence describes land use, land cover or a geographic environment observable by remote sensing (LLM label) |
+| `landuse` | bool | The sentence describes land use, land cover or a geographic environment observable by remote sensing (LFM2.5 label; Gemma's is in `labels/`, see [Methodology](#methodology)) |
 | `language` | string | ISO 639-3 + script (`fra_Latn`), see [Languages](#languages) |
 | `source` | string | `website`, `osm_description`, `wikipedia` or `wikivoyage` |
 | `polygon_ids` | list[string] | All polygons the sentence's document is linked to (`way/123`, `relation/45`) |
@@ -176,7 +176,17 @@ Every row of `data/` and `unlabelled/` has the four translation columns (see [En
    * Wikipedia and Wikivoyage articles reached through the `wikidata` tag: [`osm-polygon-wikidata-and-wikipedia`](https://huggingface.co/datasets/NoeFlandre/osm-polygon-wikidata-and-wikipedia) ([code](https://github.com/NoeFlandre/osm-polygon-wikidata-only)).
 3. **Language.** [GlotLID v3](https://huggingface.co/cis-lmu/glotlid) for websites, [Lingua](https://github.com/pemistahl/lingua-py) with GlotLID fallback for descriptions, the language edition for Wikipedia and Wikivoyage (see [Languages](#languages)).
 4. **Sentences.** Split with [SaT `sat-3l-sm`](https://huggingface.co/segment-any-text/sat-3l-sm) in its 85 languages; text in other languages is left whole (`unsplit`).
-5. **Labels.** Each sentence is classified by [`LiquidAI/LFM2.5-2.6B`](https://huggingface.co/LiquidAI/LFM2.5-2.6B): does it describe land use, land cover or a geographic environment observable by remote sensing? Greedy decoding with reasoning, up to 4,096 tokens, served with SGLang and the [DSpark](https://huggingface.co/LiquidAI/LFM2.5-2.6B-DSpark) draft model, on about 4,500 GPU-hours of [Grid'5000](https://www.grid5000.fr). The model and prompt were chosen on [`benchmark-llms-landuse-relevance`](https://huggingface.co/datasets/NoeFlandre/benchmark-llms-landuse-relevance) (53 models, 25,500 labelled sentences in 85 languages), where this setup reaches macro F1 0.81 and balanced accuracy 0.77. Labels and raw model outputs, with reasoning ([code](https://github.com/NoeFlandre/filter-osm-datasets-llms-landuse)):
+5. **Labels.** Each sentence is classified twice, by two LLMs with the same prompt: does it describe land use, land cover or a geographic environment observable by remote sensing? Both models were chosen on [`benchmark-llms-landuse-relevance`](https://huggingface.co/datasets/NoeFlandre/benchmark-llms-landuse-relevance) (53 models, 25,500 labelled sentences in 85 languages), on [Grid'5000](https://www.grid5000.fr) GPUs. `landuse` is the LFM2.5 label. Each round's decisions (`id`, `text_sha256`, `decision`) and raw outputs, with reasoning, are in its folder; shares are of the 96,675,303 labelled sentences:
+
+   | | [`LiquidAI/LFM2.5-2.6B`](https://huggingface.co/LiquidAI/LFM2.5-2.6B) | [`google/gemma-4-E4B-it`](https://huggingface.co/google/gemma-4-E4B-it) |
+   |---|---|---|
+   | Folder | `labels/lfm25-dspark-p2fb4856/` | `labels/gemma4-e4b-p2fb4856/` |
+   | Decoding | Greedy, with reasoning, up to 4,096 tokens; SGLang with the [DSpark](https://huggingface.co/LiquidAI/LFM2.5-2.6B-DSpark) draft model | Sampled (temperature 1.0, top-p 0.95, top-k 64), with thinking, up to 4,096 tokens |
+   | Benchmark macro F1 / balanced accuracy | 0.81 / 0.77 | 0.75 / 0.78 |
+   | Relevant sentences | 31,942,259 (33.0%) | 34,681,125 (35.9%) |
+   | No usable answer | 1,674,788, moved to `unlabelled` | 4,652,060 (4.8%), kept, mostly unclosed thinking |
+
+   On the 92,023,243 sentences both models labelled, they agree on 83.8%. The LFM2.5 labels and raw outputs per source dataset, from about 4,500 GPU-hours ([code](https://github.com/NoeFlandre/filter-osm-datasets-llms-landuse)):
    * [`me/up` @ `abc1234`](https://huggingface.co/datasets/me/up/tree/abc1234def)
 6. **This dataset.** One row per sentence of each document (a document linked to several polygons appears once); overlapping extracts resolved to the most specific one; language codes normalized; sentences with fewer than two letters dropped, and Wikipedia / Wikivoyage rows made only of bracketed edit links or citations (`[ edit | edit source ]`, `[Smith 1998]`) removed. Join the raw outputs on `sha256(text)` = `text_sha256`. Code: https://github.com/me/code
 
