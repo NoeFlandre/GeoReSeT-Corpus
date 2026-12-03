@@ -53,7 +53,7 @@ class Corpus:
         self.scopes = set(self.colours["scope"].unique().to_list())
 
     def pca_scope(self, sources: Sequence[str], languages: Sequence[str]) -> str:
-        """Which PCA colours the filters show: the one source or the one language picked, else all sentences."""
+        """Which PCA colours the filters show: one source or one language picked, else all sentences."""
         if len(sources) == 1 and not languages:
             scope = f"source:{sources[0]}"
         elif len(languages) == 1 and not sources:
@@ -63,8 +63,8 @@ class Corpus:
         return scope if scope in self.scopes else "all"
 
     def layers(self, sources: Sequence[str] = (), languages: Sequence[str] = ()) -> list[tuple]:
-        """The map's layers for the sentences the filters keep, one row per cell: ``(cell, relevant sentences,
-        PCA colour or None, most frequent language, source with the most sentences)``."""
+        """The map's layers for the sentences the filters keep, one row per cell: ``(cell, relevant
+        sentences, PCA colour or None, most frequent language, source with the most sentences)``."""
         rows = _filter(self.breakdown, sources, languages)
         totals = rows.group_by("cell").agg(relevant=pl.col("relevant").sum())
         top = {

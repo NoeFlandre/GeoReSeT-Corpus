@@ -88,7 +88,8 @@ def test_a_filter_change_redoes_the_search_else_the_selected_cell_else_nothing(e
     world, panel, scores = explorer.refresh(" ", "", cell(PARIS), [], ["eng_Latn"])
     assert "Wheat fields" in panel and "Des vignes" not in panel and scores == {}
     assert json.loads(world)["selected"] == cell(PARIS)
-    assert all(isinstance(out, type(gr.skip())) for out in explorer.refresh("", "", None, [], []))
+    world, panel, scores = explorer.refresh("", "", None, [], [])
+    assert json.loads(world)["cells"] and isinstance(panel, type(gr.skip())) and isinstance(scores, type(gr.skip()))
 
 
 def test_two_queries_compare_and_one_searches(explorer):
@@ -138,6 +139,8 @@ def test_the_map_state_carries_the_filtered_layers_and_the_pca_label(explorer):
     state = json.loads(ui.map_value(explorer.corpus, ["wikipedia"], []))
     assert state["cells"] == [[cell(PARIS), 40, "#c80000", "eng_Latn", "wikipedia"]]
     assert state["pca_scope"] == "source:wikipedia" and state["pca_label"] == "Wikipedia"
+    french = json.loads(ui.map_value(explorer.corpus, [], ["fra_Latn"]))
+    assert french["pca_scope"] == "language:fra_Latn" and french["pca_label"] == "French"
     everything = json.loads(ui.map_value(explorer.corpus))
     assert everything["pca_scope"] == "all" and everything["pca_label"] == "all sentences"
 
