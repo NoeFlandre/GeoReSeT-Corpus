@@ -17,7 +17,7 @@ if [ -d "$SRC/.git" ]; then
 else
   git clone -q --branch "$BRANCH" "$REPO_URL" "$SRC"
 fi
-for part in env model bin queue; do
+for part in env model bin queue hold; do
   rsync -a --delete "$ORIGIN:georeset-embed/$part/" "$SITE_TMP/$part/"
 done
 lock=$(sha256sum "$SRC/uv.lock" | cut -d' ' -f1)
