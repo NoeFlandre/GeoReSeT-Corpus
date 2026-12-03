@@ -247,7 +247,7 @@ def full_means(
         found = pl.read_parquet(shard).join(texts, on="text_sha256", how="inner")
         if found.height == 0:
             continue
-        vectors = np.stack(found["vector"].to_numpy()).astype(np.float32)
+        vectors = np.asarray(found["vector"].to_list(), dtype=np.float32)
         places_of = found.select("lat", "lon").to_numpy()
         unique, where = np.unique(places_of, axis=0, return_inverse=True)
         for r in resolutions:

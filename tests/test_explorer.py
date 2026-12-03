@@ -284,3 +284,13 @@ def test_full_means_average_every_text_of_each_place_across_shards(tmp_path):
     assert np.allclose(paris, e[:5].mean(axis=0), atol=1e-3)  # five texts, averaged over both shards
     colours, alike = explorer.full_places(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
     assert sorted(colours["cell"]) == sorted(cells) and alike.shape[0] == 2  # two places: one axis
+
+
+def test_one_place_has_no_pca_and_an_unmatched_shard_is_skipped(tmp_path):
+    e = np.eye(8, dtype=np.float32)
+    texts = pl.DataFrame({"text_sha256": [f"p{i}" for i in range(5)], "lat": [PARIS[0]] * 5, "lon": [PARIS[1]] * 5})
+    emb = tmp_path / "embeddings"
+    _shard(emb, "train-00000.parquet", [(f"p{i}", e[i]) for i in range(5)])
+    _shard(emb, "train-00001.parquet", [("unknown", e[0])])  # no relevant text has this key
+    colours, alike = explorer.full_places(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
+    assert colours.height == 0 and alike.shape == (0, explorer.PLACE_DIMS)
