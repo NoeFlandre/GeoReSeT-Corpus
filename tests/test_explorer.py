@@ -165,7 +165,7 @@ def test_build_writes_the_space_data_and_its_manifest(release, tmp_path):
     assert manifest["prompt"].startswith("Instruct: Identify the land use")
     assert manifest["resolution"] == explorer.RESOLUTION
     assert manifest["places"] == pl.read_parquet(out / "places.parquet").height == 0  # no cell has PLACE_MIN
-    assert np.load(out / "places.npy").shape == (0, 0)
+    assert np.load(out / "places.npy").shape[1] == explorer.PLACE_DIMS
 
 
 def test_the_command_builds_from_the_tagged_release(release, tmp_path, monkeypatch):
@@ -232,7 +232,7 @@ def test_places_colour_each_cell_by_the_pca_of_its_mean_vector(release):
     assert sorted(colours["r"]) == [0, 255] and colours["g"].to_list() == colours["b"].to_list() == [0, 0]
     assert alike.dtype == np.float16 and float(alike[0] @ alike[1]) == pytest.approx(-1, abs=1e-2)
     few, none = explorer.places(sample, ids, vectors, minimum=4)  # only Paris has 4
-    assert few.height == 0 and none.shape == (0, 0)
+    assert few.height == 0 and none.shape == (0, explorer.PLACE_DIMS)
 
 
 def test_publish_app_still_uploads_when_the_space_never_had_data(tmp_path, monkeypatch):

@@ -15,6 +15,7 @@ import numpy as np
 import polars as pl
 
 CANDIDATES = 2_000  # vectors fetched per search, before merging and filtering
+MIN_CELL_SENTENCES = 5  # cells with fewer relevant sentences are left off the map: they are too sparse to read
 NPROBE = 48  # inverted lists visited per search
 SOURCES = ("website", "osm_description", "wikipedia", "wikivoyage")
 
@@ -45,29 +46,34 @@ class Corpus:
         self.resolution = int(self.manifest["resolution"])  # the resolution of the map's own cells
         self.resolutions: list[int] = list(self.manifest["resolutions"])
         self.areas: dict[str, str] = self.manifest["areas"]  # the mean area of a cell, km², per resolution
-        self.places = pl.read_parquet(folder / "places.parquet").with_row_index("at")
-        self.alike = np.load(folder / "places.npy").astype(np.float32)
+        self.places = pl.read_parquet(folder / "places.parquet")  # per resolution: colour and vector row
+        self.alike = np.load(folder / "places.npy").astype(np.float32)  # each place's vector, by its ``at``
         self.breakdown = pl.read_parquet(folder / "breakdown.parquet")
-        everything = self.places.select("cell", "r", "g", "b").with_columns(scope=pl.lit("all"))
-        scoped = pl.read_parquet(folder / "scoped_places.parquet")
-        colours = pl.concat([everything.select("scope", "cell", "r", "g", "b"), scoped])
+        everything = self.places.select("resolution", "cell", "r", "g", "b").with_columns(scope=pl.lit("all"))
+        scoped = pl.read_parquet(folder / "scoped_places.parquet").with_columns(
+            resolution=pl.lit(self.resolution, pl.Int64)
+        )  # the source and language PCAs are at the map's own resolution
+        colours = pl.concat([everything.select("resolution", "scope", "cell", "r", "g", "b"), scoped])
         hexes = [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in colours.select("r", "g", "b").iter_rows()]
-        self.colours = colours.select("scope", "cell", pca=pl.Series(hexes, dtype=pl.String))
-        self.scopes = set(self.colours["scope"].unique().to_list())
+        self.colours = colours.select("resolution", "scope", "cell", pca=pl.Series(hexes, dtype=pl.String))
+        self.scopes = set(self.colours.select("resolution", "scope").unique().iter_rows())
 
-    def pca_scope(self, sources: Sequence[str], languages: Sequence[str]) -> str | None:
-        """The PCA colours the filters show: all sentences (no filter, or every source), a set of sources, or
-        one language. ``None`` when the filters have no PCA of their own (several languages, or a mix)."""
+    def pca_scope(
+        self, sources: Sequence[str], languages: Sequence[str], resolution: int | None = None
+    ) -> str | None:
+        """The PCA colours the filters show at ``resolution``: all sentences (no filter, or every source), a set
+        of sources, or one language. ``None`` when there is no PCA of that kind there."""
+        resolution = self.resolution if resolution is None else resolution
         sources = [] if set(sources) == set(SOURCES) else sorted(sources)
         if not sources and not languages:
-            return "all"
-        if sources and not languages:
+            scope = "all"
+        elif sources and not languages:
             scope = f"sources:{'+'.join(sources)}"
         elif languages and not sources and len(languages) == 1:
             scope = f"language:{languages[0]}"
         else:
             return None
-        return scope if scope in self.scopes else None
+        return scope if (resolution, scope) in self.scopes else None
 
     def layers(
         self, sources: Sequence[str] = (), languages: Sequence[str] = (), resolution: int | None = None
@@ -85,8 +91,11 @@ class Corpus:
             .select("cell", name)
             for name in ("language", "source")
         }
-        scope = self.pca_scope(sources, languages) if resolution == self.resolution else None
-        colours = self.colours.filter(pl.col("scope") == (scope or "")).select("cell", "pca")
+        scope = self.pca_scope(sources, languages, resolution) or ""
+        colours = self.colours.filter((pl.col("resolution") == resolution) & (pl.col("scope") == scope)).select(
+            "cell", "pca"
+        )
+        totals = totals.filter(pl.col("relevant") >= MIN_CELL_SENTENCES)
         out = totals.join(top["language"], on="cell").join(top["source"], on="cell")
         return (
             out.join(colours, on="cell", how="left")
@@ -96,16 +105,23 @@ class Corpus:
         )
 
     def similar(
-        self, cell: str, sources: Sequence[str] = (), languages: Sequence[str] = (), k: int = 40
+        self,
+        cell: str,
+        sources: Sequence[str] = (),
+        languages: Sequence[str] = (),
+        resolution: int | None = None,
+        k: int = 40,
     ) -> pl.DataFrame:
-        """The ``k`` places the filters keep whose sentences read most like ``cell``'s (``cell``,
-        ``similarity``), closest first; none when ``cell`` has too few sampled sentences for a mean."""
-        at = self.places.filter(pl.col("cell") == cell)["at"]
+        """The ``k`` places at ``resolution`` the filters keep whose sentences read most like ``cell``'s
+        (``cell``, ``similarity``), closest first; none when ``cell`` has too few sampled sentences for a mean."""
+        resolution = self.resolution if resolution is None else resolution
+        same = self.places.filter(pl.col("resolution") == resolution)
+        at = same.filter(pl.col("cell") == cell)["at"]
         if at.len() == 0:
             return pl.DataFrame(schema={"cell": pl.String, "similarity": pl.Float32})
-        scores = self.alike @ self.alike[at[0]]
-        kept = [row[0] for row in self.layers(sources, languages)]
-        found = self.places.select("cell", similarity=pl.Series(scores)).filter(
+        scores = self.alike[same["at"].to_numpy()] @ self.alike[at[0]]
+        kept = [row[0] for row in self.layers(sources, languages, resolution)]
+        found = same.select("cell", similarity=pl.Series(scores)).filter(
             (pl.col("cell") != cell) & pl.col("cell").is_in(kept)
         )
         return found.sort("similarity", descending=True).head(k)
