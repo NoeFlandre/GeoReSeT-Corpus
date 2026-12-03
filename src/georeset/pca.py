@@ -34,7 +34,7 @@ PLACE = ("language", "lat", "lon")
 
 
 def originals(data: pl.LazyFrame) -> pl.DataFrame:
-    """The relevant sentences, one row per distinct text: the SHA-256 of its ``text`` as ``id``, and its place."""
+    """The relevant sentences, one row per distinct text: the SHA-256 of its text as ``id``, and its place."""
     rows = data.filter(pl.col("landuse")).select("id", "text", *PLACE).collect(engine="streaming")
     first = rows.sort("id").unique("text", keep="first", maintain_order=True)
     keys = pl.Series("id", [sha256_text(text) for text in first["text"].to_list()], dtype=pl.String)
