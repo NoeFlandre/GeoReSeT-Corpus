@@ -37,8 +37,15 @@ def vector(row: int, kind: int) -> np.ndarray:
     return v
 
 
+COARSE = 3  # a second resolution of the sample, coarser than the map's own
+
+
 def cell(place: tuple[float, float]) -> str:
     return h3.latlng_to_cell(*place, 4)
+
+
+def cell_at(place: tuple[float, float], resolution: int) -> str:
+    return h3.latlng_to_cell(*place, resolution)
 
 
 @pytest.fixture
@@ -64,6 +71,7 @@ def data(tmp_path: Path) -> Path:
         ],
         orient="row",
     )
+    rows = rows.with_columns(cell_r3=pl.Series([cell_at(s[6], COARSE) for s in SENTENCES]))
     rows.write_parquet(tmp_path / "sentences.parquet")
     pl.DataFrame(
         {
@@ -91,12 +99,16 @@ def data(tmp_path: Path) -> Path:
         },
         schema={"scope": pl.String, "cell": pl.String, "r": pl.UInt8, "g": pl.UInt8, "b": pl.UInt8},
     ).write_parquet(tmp_path / "scoped_places.parquet")
+    coarse = {PARIS: cell_at(PARIS, COARSE), LYON: cell_at(LYON, COARSE)}
     pl.DataFrame(
         {
-            "cell": [cell(PARIS), cell(PARIS), cell(PARIS), cell(LYON)],
-            "source": ["website", "osm_description", "wikipedia", "website"],
-            "language": ["fra_Latn", "fra_Latn", "eng_Latn", "fra_Latn"],
-            "relevant": [70, 10, 40, 40],
+            "resolution": [4, 4, 4, 4, COARSE, COARSE, COARSE, COARSE],
+            "cell": [cell(PARIS), cell(PARIS), cell(PARIS), cell(LYON)] + [coarse[PARIS]] * 3 + [coarse[LYON]],
+            "source": ["website", "osm_description", "wikipedia", "website", "website", "osm_description",
+                       "wikipedia", "website"],
+            "language": ["fra_Latn", "fra_Latn", "eng_Latn", "fra_Latn", "fra_Latn", "fra_Latn", "eng_Latn",
+                         "fra_Latn"],
+            "relevant": [70, 10, 40, 40, 70, 10, 40, 40],
         }
     ).write_parquet(tmp_path / "breakdown.parquet")
     np.save(tmp_path / "places.npy", np.array([[1, 0], [0.6, 0.8]], np.float16))

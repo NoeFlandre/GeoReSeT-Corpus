@@ -3,7 +3,7 @@ import json
 import gradio as gr
 import numpy as np
 import pytest
-from conftest import LYON, PARIS, cell, vector
+from conftest import COARSE, LYON, PARIS, cell, cell_at, vector
 
 from explorer import ui
 from explorer.corpus import Corpus
@@ -196,3 +196,14 @@ def test_surprise_with_no_place_in_the_filters_says_so(explorer):
     world, panel, scores, chosen = explorer.surprise([], ["rus_Cyrl"])
     assert "nothing to surprise you with" in panel and chosen is None and scores == {}
     assert json.loads(world)["selected"] is None
+
+
+def test_the_map_names_its_resolution_and_counts_at_it(explorer):
+    state = json.loads(ui.map_value(explorer.corpus, resolution=COARSE))
+    assert state["resolution"] == COARSE and sum(c[1] for c in state["cells"]) == 160
+    assert json.loads(ui.map_value(explorer.corpus))["resolution"] == 4
+
+
+def test_a_coarse_cell_lists_the_sentences_inside_it(explorer):
+    world, panel = explorer.pick(cell_at(PARIS, COARSE), {}, [], [], resolution=COARSE)
+    assert "Des vignes en terrasses" in panel and json.loads(world)["resolution"] == COARSE
