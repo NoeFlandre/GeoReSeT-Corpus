@@ -410,5 +410,6 @@ def publish_data(data: Path, repo: str = DATA_REPO) -> str:
         repo_id=repo,
         repo_type="dataset",
         commit_message=f"Data from the corpus at {manifest['revision'][:7]}",
+        delete_patterns=["*.parquet", "*.npy", "*.faiss"],  # an older build's files not in this one
     )
     return str(info.commit_url)

@@ -202,7 +202,7 @@ def test_publish_uploads_the_data_then_the_app_and_drops_the_old_data(tmp_path, 
             calls.append(("delete", repo_id, path))
 
         def upload_folder(self, **options):
-            calls.append(("upload", options["repo_id"], options.get("path_in_repo")))
+            calls.append(("upload", options["repo_id"], options.get("delete_patterns")))
             return type("Info", (), {"commit_url": "https://hf.co/c/1"})()
 
     monkeypatch.setattr(explorer, "HfApi", Api)
@@ -217,10 +217,10 @@ def test_publish_uploads_the_data_then_the_app_and_drops_the_old_data(tmp_path, 
     assert result.exit_code == 0, result.output
     assert calls == [
         ("create", explorer.DATA_REPO, "dataset"),
-        ("upload", explorer.DATA_REPO, None),
+        ("upload", explorer.DATA_REPO, ["*.parquet", "*.npy", "*.faiss"]),  # files of an older build go
         ("create", explorer.SPACE, "space"),
         ("delete", explorer.SPACE, "data"),
-        ("upload", explorer.SPACE, None),
+        ("upload", explorer.SPACE, list(explorer.APP)),
     ]
     assert "sample of 7 relevant" in (data / "README.md").read_text()
 
