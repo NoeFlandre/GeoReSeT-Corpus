@@ -71,12 +71,13 @@ def relevant(release: Path) -> pl.LazyFrame:
     return pl.scan_parquet(release / "data" / "*" / "*" / "*.parquet").join(yes, on="id")
 
 
-def _with_cells(rows: pl.DataFrame, resolution: int = RESOLUTION) -> pl.DataFrame:
-    """``rows`` and the H3 cell of their location at ``resolution``, as a hex string; each distinct place is
-    looked up once."""
+def _with_cells(rows: pl.DataFrame, resolution: int = RESOLUTION, column: str = "cell") -> pl.DataFrame:
+    """``rows``, in order, and the H3 cell of their location at ``resolution`` as a hex string in ``column``;
+    each distinct place is looked up once."""
     places = rows.select("lat", "lon").unique()
     cells = [h3.latlng_to_cell(lat, lon, resolution) for lat, lon in places.iter_rows()]
-    return rows.join(places.with_columns(cell=pl.Series(cells, dtype=pl.String)), on=["lat", "lon"])
+    lookup = places.with_columns(pl.Series(column, cells, dtype=pl.String))
+    return rows.join(lookup, on=["lat", "lon"], how="left", maintain_order="left")
 
 
 def cell_column(resolution: int) -> str:
@@ -87,12 +88,9 @@ def cell_column(resolution: int) -> str:
 def with_resolutions(sentences: pl.DataFrame) -> pl.DataFrame:
     """``sentences`` with a ``cell_r<resolution>`` column for each of ``RESOLUTIONS`` but the map's own, which
     stays ``cell``: the cell each sentence is in, so a coarser cell can list its sentences."""
-    places = sentences.select("lat", "lon").unique()
     for resolution in RESOLUTIONS:
         if resolution != RESOLUTION:
-            cells = [h3.latlng_to_cell(lat, lon, resolution) for lat, lon in places.iter_rows()]
-            lookup = places.with_columns(pl.Series(f"cell_r{resolution}", cells, dtype=pl.String))
-            sentences = sentences.join(lookup, on=["lat", "lon"], how="left", maintain_order="left")
+            sentences = _with_cells(sentences, resolution, cell_column(resolution))
     return sentences
 
 
@@ -203,15 +201,16 @@ def places(
     cells = sentences[cell_column(resolution)]
     frame = pl.DataFrame({"cell": cells[ids[chosen] // 2], "at": np.flatnonzero(chosen)})
     groups = frame.group_by("cell").agg("at").filter(pl.col("at").list.len() >= minimum).sort("cell")
-    if groups.height < 2:  # no PCA without two places
-        empty = pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)})
-        return empty, np.zeros((0, PLACE_DIMS), np.float16)
-    means = np.stack([matrix[at.to_numpy()].mean(axis=0) for at in groups["at"]])
+    means = np.array([matrix[at.to_numpy()].mean(axis=0) for at in groups["at"]])
     return _pca_places(groups["cell"].to_list(), means)
 
 
 def _pca_places(cells: list[str], means: np.ndarray) -> tuple[pl.DataFrame, np.ndarray]:
-    """The PCA of each place's mean vector: its colour (``r``, ``g``, ``b``) and its ``PLACE_DIMS`` vector."""
+    """The PCA of each place's mean vector: its colour (``r``, ``g``, ``b``) and its ``PLACE_DIMS`` vector;
+    none without two places."""
+    if len(cells) < 2:
+        empty = pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)})
+        return empty, np.zeros((0, PLACE_DIMS), np.float16)
     means = means / np.linalg.norm(means, axis=1, keepdims=True)
     centred = means - means.mean(axis=0)
     _, spread, axes = np.linalg.svd(centred, full_matrices=False)
@@ -286,16 +285,10 @@ def full_places(
     texts: pl.DataFrame, embeddings: Path, resolutions: Sequence[int] = RESOLUTIONS
 ) -> dict[int, tuple[pl.DataFrame, np.ndarray]]:
     """The PCA colours and vectors of every resolution's places, from all their relevant texts."""
-    out = {}
-    for r, (cells, means) in full_means(texts, embeddings, resolutions).items():
-        if len(cells) < 2:  # no PCA without two places
-            out[r] = (
-                pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)}),
-                np.zeros((0, PLACE_DIMS), np.float16),
-            )
-        else:
-            out[r] = _pca_places(cells, means)
-    return out
+    return {
+        r: _pca_places(cells, means)
+        for r, (cells, means) in full_means(texts, embeddings, resolutions).items()
+    }
 
 
 def breakdown(rows: pl.LazyFrame) -> pl.DataFrame:

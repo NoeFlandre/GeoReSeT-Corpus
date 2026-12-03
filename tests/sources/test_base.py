@@ -1,6 +1,8 @@
 import polars as pl
+import shapely
+from conftest import SQUARE
 
-from georeset.sources.base import SENTENCE_SCHEMA, attach_text, finish_sentences
+from georeset.sources.base import SENTENCE_SCHEMA, attach_text, finish_sentences, geojson_polygons
 
 
 def test_attach_text_picks_sentence_or_full_text():
@@ -51,3 +53,27 @@ def test_finish_sentences_filters_debris_and_normalizes():
     assert out.schema == SENTENCE_SCHEMA
     assert out["text"].to_list() == ["Bonjour"]
     assert out["language"].to_list() == ["fra_Latn"]
+
+
+def test_geojson_polygons_are_keyed_tagged_and_converted_to_wkb(write):
+    path = write(
+        "polygons",
+        {
+            "osm_type": ["way", "node"],
+            "osm_id": [1, 3],
+            "name": ["A", "C"],
+            "tags": ['{"amenity":"cafe"}', "{}"],
+            "lat": [1.0, 3.0],
+            "lon": [4.0, 6.0],
+            "area_m2": [10.0, 30.0],
+            "geometry": [SQUARE, SQUARE],
+            "website": ["http://x", None],
+        },
+    )
+    polygons = geojson_polygons(path)
+    assert polygons.columns == ["polygon_id", "name", "osm_tag", "lat", "lon", "area_m2", "geometry"]
+    assert polygons.drop("geometry").rows() == [
+        ("way/1", "A", "amenity=cafe", 1.0, 4.0, 10.0),
+        ("node/3", "C", None, 3.0, 6.0, 30.0),
+    ]
+    assert [shapely.from_wkb(g).area for g in polygons["geometry"]] == [1.0, 1.0]

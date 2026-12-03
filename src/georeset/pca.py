@@ -19,7 +19,7 @@ from georeset.build.release import REPO
 from georeset.embed_queue import KEY_COLUMN
 from georeset.label import attach
 from georeset.label.text import sha256_text
-from georeset.publish import report, themes
+from georeset.publish import report, stats, themes
 from georeset.translate.store import Bucket
 from georeset.translation_drop import flagged
 
@@ -32,12 +32,15 @@ KEPT_ON_PR = ("assets", "README.md")  # the others are the release's, unchanged
 PLACE = ("language", "lat", "lon")
 
 
+def _hashed(texts: pl.Series) -> pl.Series:
+    """The SHA-256 of each text, as ``id``: the key of its vector."""
+    return pl.Series("id", [sha256_text(text) for text in texts.to_list()], dtype=pl.String)
+
+
 def originals(data: pl.LazyFrame) -> pl.DataFrame:
     """The relevant sentences, one row per distinct text: the SHA-256 of its text as ``id``, and its place."""
-    rows = data.filter(pl.col("landuse")).select("id", "text", *PLACE).collect(engine="streaming")
-    first = rows.sort("id").unique("text", keep="first", maintain_order=True)
-    keys = pl.Series("id", [sha256_text(text) for text in first["text"].to_list()], dtype=pl.String)
-    return first.select(keys, *PLACE)
+    first = stats.landuse_sentences(data).collect(engine="streaming")
+    return first.select(_hashed(first["text"]), *PLACE)
 
 
 def translations(data: pl.LazyFrame) -> pl.DataFrame:
@@ -46,8 +49,7 @@ def translations(data: pl.LazyFrame) -> pl.DataFrame:
     rows = data.filter(pl.col("landuse") & (pl.col("translation") == "nllb") & ~flagged())
     rows = rows.select("id", "text_en", "lat", "lon").sort("id")
     first = rows.unique("text_en", keep="first", maintain_order=True).collect(engine="streaming")
-    keys = pl.Series("id", [sha256_text(text) for text in first["text_en"].to_list()], dtype=pl.String)
-    return first.select(keys, language=pl.lit(ENGLISH_LANGUAGE), lat="lat", lon="lon")
+    return first.select(_hashed(first["text_en"]), language=pl.lit(ENGLISH_LANGUAGE), lat="lat", lon="lon")
 
 
 def aligned(places: pl.DataFrame, vectors: list[Path], out: Path) -> list[Path]:

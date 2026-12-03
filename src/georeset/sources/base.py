@@ -7,7 +7,7 @@ from pathlib import Path
 import polars as pl
 
 from georeset.normalize.languages import Scheme, normalize
-from georeset.normalize.osm import has_letters
+from georeset.normalize.osm import geojson_to_wkb, has_letters, polygon_id, primary_tag
 
 SENTENCE_SCHEMA = pl.Schema(
     {
@@ -21,6 +21,10 @@ SENTENCE_SCHEMA = pl.Schema(
         "url": pl.String,
     }
 )
+
+
+# The polygon files of the website and wiki repos: a centroid, and the shape as GeoJSON.
+GEOJSON_POLYGON_COLUMNS = ["osm_type", "osm_id", "name", "tags", "lat", "lon", "area_m2", "geometry"]
 
 
 @dataclass(frozen=True)
@@ -38,6 +42,20 @@ class Source:
     repo: str
     files: Callable[[str], dict[str, str]]
     transform: Callable[[dict[str, Path]], Staged]
+
+
+def geojson_polygons(path: Path) -> pl.DataFrame:
+    """The staged polygons of a file of ``GEOJSON_POLYGON_COLUMNS``: keyed, tagged, the shape as WKB."""
+    polygons = pl.read_parquet(path, columns=GEOJSON_POLYGON_COLUMNS)  # pragma: no mutate (speed)
+    return polygons.select(
+        polygon_id=polygon_id(pl.col("osm_type"), pl.col("osm_id")),
+        name="name",
+        osm_tag=primary_tag(pl.col("tags")),
+        lat="lat",
+        lon="lon",
+        area_m2="area_m2",
+        geometry=geojson_to_wkb(polygons["geometry"]),
+    )
 
 
 def finish_sentences(sentences: pl.DataFrame, scheme: Scheme) -> pl.DataFrame:
