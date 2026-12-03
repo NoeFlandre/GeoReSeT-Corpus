@@ -179,10 +179,13 @@ class Explorer:
         alike = self.corpus.similar(cell, sources, languages, resolution)
         column = self.corpus.column(resolution)
         mine = self.corpus.sentences.filter(pl.col(column).is_in(alike["cell"].implode()))
-        one = mine.group_by(column, maintain_order=True).first().rename({column: "cell"})
+        shown = ["text", "text_en", "translation", "language", "source", "url", "name", "osm_tag"]
+        one = mine.group_by(column, maintain_order=True).agg(pl.col(shown).first()).rename({column: "cell"})
         rows = alike.join(one, on="cell").sort("similarity", descending=True)
         info = self.corpus.cell_info(cell, sources, languages, resolution) or {"relevant": 0}
-        world = map_value(self.corpus, sources, languages, selected=cell, similar=alike.rows(), resolution=resolution)
+        world = map_value(
+            self.corpus, sources, languages, selected=cell, similar=alike.rows(), resolution=resolution
+        )
         return world, views.similar_header(info, rows.height) + views.place_cards(rows)
 
     def pick(

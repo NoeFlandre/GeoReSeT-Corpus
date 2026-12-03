@@ -15,7 +15,7 @@ import numpy as np
 import polars as pl
 
 CANDIDATES = 2_000  # vectors fetched per search, before merging and filtering
-MIN_CELL_SENTENCES = 5  # cells with fewer relevant sentences are left off the map: they are too sparse to read
+MIN_CELL_SENTENCES = 5  # cells with fewer relevant sentences are left off the map: too sparse to read
 NPROBE = 48  # inverted lists visited per search
 SOURCES = ("website", "osm_description", "wikipedia", "wikivoyage")
 
@@ -62,8 +62,8 @@ class Corpus:
     def pca_scope(
         self, sources: Sequence[str], languages: Sequence[str], resolution: int | None = None
     ) -> str | None:
-        """The PCA colours the filters show at ``resolution``: all sentences (no filter, or every source), a set
-        of sources, or one language. ``None`` when there is no PCA of that kind there."""
+        """The PCA colours the filters show at ``resolution``: all sentences (no filter, or every source), a
+        set of sources, or one language. ``None`` when there is no PCA of that kind there."""
         resolution = self.resolution if resolution is None else resolution
         sources = [] if set(sources) == set(SOURCES) else sorted(sources)
         if not sources and not languages:
@@ -93,9 +93,8 @@ class Corpus:
             for name in ("language", "source")
         }
         scope = self.pca_scope(sources, languages, resolution) or ""
-        colours = self.colours.filter((pl.col("resolution") == resolution) & (pl.col("scope") == scope)).select(
-            "cell", "pca"
-        )
+        at_resolution = (pl.col("resolution") == resolution) & (pl.col("scope") == scope)
+        colours = self.colours.filter(at_resolution).select("cell", "pca")
         totals = totals.filter(pl.col("relevant") >= MIN_CELL_SENTENCES)
         out = totals.join(top["language"], on="cell").join(top["source"], on="cell")
         return (
@@ -114,7 +113,7 @@ class Corpus:
         k: int = 40,
     ) -> pl.DataFrame:
         """The ``k`` places at ``resolution`` the filters keep whose sentences read most like ``cell``'s
-        (``cell``, ``similarity``), closest first; none when ``cell`` has too few sampled sentences for a mean."""
+        (``cell``, ``similarity``), closest first; none when ``cell`` has too few sampled sentences."""
         resolution = self.resolution if resolution is None else resolution
         same = self.places.filter(pl.col("resolution") == resolution)
         at = same.filter(pl.col("cell") == cell)["at"]
