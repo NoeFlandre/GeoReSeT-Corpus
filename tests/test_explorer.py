@@ -296,3 +296,12 @@ def test_one_place_has_no_pca_and_an_unmatched_shard_is_skipped(tmp_path):
     _shard(emb, "train-00001.parquet", [("unknown", e[0])])  # no relevant text has this key
     colours, alike = explorer.full_places(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
     assert colours.height == 0 and alike.shape == (0, explorer.PLACE_DIMS)
+
+
+def test_places_with_too_few_texts_are_left_out(tmp_path):
+    e = np.eye(8, dtype=np.float32)
+    texts = pl.DataFrame({"text_sha256": ["a", "b"], "lat": [PARIS[0]] * 2, "lon": [PARIS[1]] * 2})
+    emb = tmp_path / "embeddings"
+    _shard(emb, "train-00000.parquet", [("a", e[0]), ("b", e[1])])
+    cells, means = explorer.full_means(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
+    assert cells == [] and means.shape == (0, 0)
