@@ -20,7 +20,7 @@ duplicates:
 	uv run pylint --disable=all --enable=duplicate-code src tests tools
 
 type:
-	uv run ty check src tools
+	uv run ty check src tools tests
 
 test:
 	uv run pytest -q --cov --cov-report=term-missing:skip-covered --cov-report=json:coverage.json --cov-fail-under=100

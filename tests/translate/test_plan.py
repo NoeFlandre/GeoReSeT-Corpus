@@ -116,6 +116,7 @@ def _routed(rows):
 
 
 def test_to_translate_keeps_each_key_once_in_first_seen_order():
+    rows: list[tuple[str, str, str | None, str, bytes | None]]
     rows = [(str(i), "nllb", "fra_Latn", f"t{i % 50}", f"k{i % 50}".encode()) for i in range(200)]
     rows.insert(3, ("x", "original", None, "Hello", None))
     out = plan.to_translate(_routed(rows))

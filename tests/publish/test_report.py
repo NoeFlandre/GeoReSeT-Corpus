@@ -15,7 +15,7 @@ def test_build_card(layout):
     text = readme.read_text()
     assert 'load_dataset("me/data"' in text
     assert f"Code: {report.CODE_URL}" in text
-    assert DatasetCard(text).data.pretty_name == "GeoReSeT Corpus"
+    assert DatasetCard(text).data.to_dict()["pretty_name"] == "GeoReSeT Corpus"
     assert "**4 sentences in 2 languages, tied to 3 OpenStreetMap polygons in 2 regions" in text
     for name in ["map.png", *report.SENTENCE_MAPS]:
         assert (layout.out / "assets" / name).exists()
