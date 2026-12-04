@@ -144,10 +144,10 @@ def test_the_page_has_a_clear_button_that_resets_the_search(explorer):
 def test_the_map_state_carries_the_filtered_layers_and_names_their_pca(explorer):
     state = json.loads(ui.map_value(explorer.corpus, ["website"], []))
     paris, lyon = (
-        [cell(PARIS), 70, None, "fra_Latn", "website"],
-        [cell(LYON), 40, None, "fra_Latn", "website"],
+        [cell(PARIS), 70, "#ff0000", "fra_Latn", "website"],
+        [cell(LYON), 40, "#000000", "fra_Latn", "website"],
     )
-    assert state["cells"] == [paris, lyon]  # one sampled sentence each: too few for a PCA
+    assert state["cells"] == [paris, lyon]
     assert state["pca_label"] == "Website"
     assert json.loads(ui.map_value(explorer.corpus))["pca_label"] == "all sentences"
 
