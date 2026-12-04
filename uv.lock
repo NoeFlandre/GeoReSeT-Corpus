@@ -1476,7 +1476,6 @@ dependencies = [
     { name = "huggingface-hub", version = "2.4.0", source = { registry = "https://pypi.org/simple" }, marker = "extra == 'extra-8-georeset-embed' or extra != 'extra-8-georeset-label' or (extra == 'extra-8-georeset-label' and extra == 'extra-8-georeset-translate')" },
     { name = "langcodes" },
     { name = "language-data" },
-    { name = "llms-xx-to-en-translation" },
     { name = "matplotlib" },
     { name = "polars" },
     { name = "pyarrow" },
@@ -1505,6 +1504,7 @@ tokenize = [
 translate = [
     { name = "ctranslate2" },
     { name = "fasttext-turbo" },
+    { name = "llms-xx-to-en-translation" },
     { name = "nvidia-cublas-cu12", marker = "sys_platform == 'linux'" },
     { name = "nvidia-cudnn-cu12", marker = "sys_platform == 'linux'" },
     { name = "sentencepiece" },
@@ -1515,6 +1515,7 @@ translate = [
 dev = [
     { name = "faiss-cpu" },
     { name = "hypothesis" },
+    { name = "llms-xx-to-en-translation" },
     { name = "mkdocs" },
     { name = "mkdocs-material" },
     { name = "mkdocstrings", extra = ["python"] },
@@ -1540,7 +1541,7 @@ requires-dist = [
     { name = "jinja2", marker = "extra == 'tokenize'", specifier = ">=3.1" },
     { name = "langcodes", specifier = ">=3.5.1" },
     { name = "language-data", specifier = ">=1.4.0" },
-    { name = "llms-xx-to-en-translation", git = "https://github.com/NoeFlandre/llms-xx-to-en-translation?rev=d0458863b6d3ab8eb3950d4d7b6b917f68dba30b" },
+    { name = "llms-xx-to-en-translation", marker = "extra == 'translate'", git = "https://github.com/NoeFlandre/llms-xx-to-en-translation?rev=d0458863b6d3ab8eb3950d4d7b6b917f68dba30b" },
     { name = "matplotlib", specifier = ">=3.11.2" },
     { name = "nvidia-cublas-cu12", marker = "sys_platform == 'linux' and extra == 'translate'" },
     { name = "nvidia-cudnn-cu12", marker = "sys_platform == 'linux' and extra == 'translate'", specifier = ">=9,<10" },
@@ -1561,6 +1562,7 @@ provides-extras = ["translate", "embed", "explorer", "label", "tokenize"]
 dev = [
     { name = "faiss-cpu", specifier = ">=1.12" },
     { name = "hypothesis", specifier = ">=6.170.9" },
+    { name = "llms-xx-to-en-translation", git = "https://github.com/NoeFlandre/llms-xx-to-en-translation?rev=d0458863b6d3ab8eb3950d4d7b6b917f68dba30b" },
     { name = "mkdocs", specifier = ">=1.6,<2" },
     { name = "mkdocs-material", specifier = ">=9.7.7" },
     { name = "mkdocstrings", extras = ["python"], specifier = ">=1.0.8" },

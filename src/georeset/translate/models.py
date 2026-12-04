@@ -8,15 +8,13 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from xx_to_en.metric_runtime import GLOTLID_FILE, GLOTLID_REPO
-from xx_to_en.scoring import glotlid_code
-
 from georeset.translate.worker import MAX_INPUT_TOKENS, Output
 
 NLLB_REPO = "facebook/nllb-200-3.3B"
 NLLB_REVISION = "1a07f7d195896b2114afcb79b7b57ab512e7b43e"  # as in the benchmark's runs
 TARGET = "eng_Latn"
 BATCH_TOKENS = 8192  # CTranslate2 sub-batches of at most this many source tokens
+GLOTLID_REPO, GLOTLID_FILE = "cis-lmu/glotlid", "model.bin"  # as in the benchmark (xx_to_en.metric_runtime)
 
 
 class Nllb:
@@ -91,4 +89,4 @@ class GlotLid:
 
 
 def _best(text: str, labels: Any, probabilities: Any) -> tuple[str, float]:
-    return (glotlid_code(labels[0]), float(probabilities[0])) if text else ("", 0.0)
+    return (labels[0].removeprefix("__label__"), float(probabilities[0])) if text else ("", 0.0)

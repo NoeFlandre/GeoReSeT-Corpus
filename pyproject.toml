@@ -29,7 +29,6 @@ dependencies = [
     "pyarrow>=26.0.0",
     "shapely>=2.2.0",
     "typer>=0.27.3",
-    "llms-xx-to-en-translation",
 ]
 
 [project.urls]
@@ -39,8 +38,9 @@ Issues = "https://github.com/NoeFlandre/GeoReSeT-Corpus/issues"
 Dataset = "https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus"
 
 [project.optional-dependencies]
-# Grid'5000 job environments only: NLLB on CTranslate2 and GlotLID.
+# Grid'5000 job environments only: NLLB on CTranslate2, GlotLID, and the benchmark's checks.
 translate = [
+    "llms-xx-to-en-translation",  # the benchmark's failure checks and token budget (a git source, below)
     "ctranslate2>=4.6",
     "transformers>=5.20",
     "sentencepiece>=0.2",
@@ -82,6 +82,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "faiss-cpu>=1.12",
+    "llms-xx-to-en-translation",  # the translation worker's tests
     "hypothesis>=6.170.9",
     "mkdocs>=1.6,<2",
     "mkdocs-material>=9.7.7",
