@@ -1,4 +1,5 @@
 site_name: GeoReSeT Corpus
+site_url: https://noeflandre.github.io/GeoReSeT-Corpus/
 repo_url: https://github.com/NoeFlandre/GeoReSeT-Corpus
 theme:
   name: material
@@ -6,6 +7,7 @@ theme:
 nav:
   - Overview: index.md
   - Pipeline: pipeline.md
+  - Status and handoff: status.md
   - Development: development.md
   - Abaca helper: abaca.md
   - Reference: reference.md

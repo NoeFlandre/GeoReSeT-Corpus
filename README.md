@@ -4,6 +4,8 @@
 [![License: MIT](https://img.shields.io/github/license/NoeFlandre/GeoReSeT-Corpus?color=blue)](LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](pyproject.toml)
 [![Dataset on the Hub](https://img.shields.io/badge/%F0%9F%A4%97%20dataset-GeoReSeT--Corpus-yellow)](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus)
+[![Docs](https://img.shields.io/badge/docs-online-blue)](https://noeflandre.github.io/GeoReSeT-Corpus/)
+[![Coverage 100%](https://img.shields.io/badge/coverage-100%25-brightgreen)](https://github.com/NoeFlandre/GeoReSeT-Corpus/actions/workflows/ci.yml?query=branch%3Amain)
 [![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
 
 ![How the corpus is made](src/georeset/publish/assets/hero.png)
@@ -58,7 +60,7 @@ Data flow:
 
 All heavy computation runs on [Grid'5000](https://www.grid5000.fr), in the `abaca` queue only. Laptops are for ssh, git and text edits.
 
-Where things stand: each repository has a status page (`docs/status.md`, or `STATUS.md` for photos) that lists what is done and what is next. Open items are issues labelled `pending`.
+Where things stand: each repository has a status page (`docs/status.md`) that lists what is done and what is next. Open items are issues labelled `pending`.
 
 ## Citation
 
