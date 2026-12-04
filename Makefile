@@ -1,4 +1,4 @@
-.PHONY: check lint type test crap mutate docs run
+.PHONY: check lint type test crap mutate docs run hero
 
 check: lint type test crap  ## Everything CI would run, fast
 
@@ -24,3 +24,7 @@ docs:
 
 run:  ## Download, build, write the card and publish to the Hub
 	uv run georeset run --publish
+
+# The pipeline drawing at the top of the dataset card (Node, rough.js): test it and render src/georeset/publish/assets/hero.png.
+hero:
+	cd tools/hero && npm ci && npm test && npm run build

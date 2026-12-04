@@ -1,9 +1,10 @@
 import json
+import struct
 
 from conftest import build_all
 from huggingface_hub import DatasetCard
 
-from georeset.publish import report
+from georeset.publish import card, report
 
 
 def test_build_card(layout):
@@ -29,6 +30,26 @@ def test_plain_card_uses_plain_hero(layout):
     (layout.work / "revisions.json").write_text(json.dumps({"me/up": "abcdef123"}))
     report.build_card(layout, "me/data")
     assert (layout.out / "assets" / "hero.png").read_bytes() == report.HERO.read_bytes()
+
+
+def test_hero_is_the_pipeline_drawing_of_tools_hero():
+    width, height = struct.unpack(">II", report.HERO.read_bytes()[16:24])
+    assert (width, height) == (2920, 840)  # tools/hero: a 1460 x 420 canvas at twice the size
+
+
+def test_hero_alt_text_walks_the_pipeline():
+    alt = card.HERO_ALT
+    steps = [
+        "OpenStreetMap polygons",
+        "websites",
+        "Wikipedia",
+        "sentences",
+        "LFM2.5",
+        "NLLB",
+        "Harrier",
+        "Hub",
+    ]
+    assert [alt.index(step) for step in steps] == sorted(alt.index(step) for step in steps)
 
 
 def test_theme_context_renders_each_computed_pca(tmp_path, monkeypatch):
