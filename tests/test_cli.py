@@ -183,3 +183,13 @@ def test_the_cli_loads_without_the_translation_benchmark():
     """``llms-xx-to-en-translation`` is a git dependency of the ``translate`` extra only, for the GPU jobs."""
     code = "import sys, georeset.cli; assert not any(m.startswith('xx_to_en') for m in sys.modules)"
     subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_reshard_command_calls_its_job(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli.reshard, "run", lambda *a: calls.append(a) or ["train-00000-of-00002.parquet"])
+    result = runner.invoke(
+        cli.app, ["reshard", "--folder", "embeddings", "--target-mb", "250", "--work", "w"]
+    )
+    assert result.output == "train-00000-of-00002.parquet\n"
+    assert calls == [(cli.REPO, "embeddings", Path("w"), 250_000_000)]

@@ -25,7 +25,7 @@ def test_configs_cover_sources_languages_and_extras():
     partitions = [("wikipedia", "fra_Latn"), ("website", "fra_Latn"), ("website", "eng_Latn")]
     configs = card.configs(partitions)
     names = [c["config_name"] for c in configs]
-    assert names == ["all", "website", "wikipedia", "eng_Latn", "fra_Latn", "unlabelled", "polygons"]
+    assert names == ["all", "website", "wikipedia", "eng_Latn", "fra_Latn", "unlabelled", "shapes"]
     assert configs[0]["default"] is True
     assert configs[0]["data_files"] == [{"split": "train", "path": "data/*/*/*.parquet"}]
     assert configs[1]["data_files"][0]["path"] == "data/website/*/*.parquet"
@@ -229,7 +229,7 @@ def test_themed_card_lists_the_embeddings():
     text = card.render(replace(_context(), themes=(_themes(),)))
     assert [c["config_name"] for c in DatasetCard(text).data.to_dict()["configs"]][-1] == "embeddings"
     assert "\nembeddings/train-*.parquet                 relevant sentences, one vector each" in text
-    assert "`polygons`, `embeddings`." in text
+    assert "`shapes`, `embeddings`." in text
     assert "\n7. **Embeddings of the relevant sentences.** The 1,234 distinct sentences" in text
     assert "`Instruct: x\\nQuery: `" in text
     assert "$" not in text.replace("$ ", "")

@@ -81,7 +81,7 @@ POLYGONS_DIR = "polygons/shapes"
 
 
 def configs(partitions: list[tuple[str, str]], polygons: str = "polygons") -> list[dict]:
-    """``all`` (default), one per source, one per language, then ``unlabelled`` and ``polygons``."""
+    """``all`` (default), one per source, one per language, then ``unlabelled`` and ``shapes``."""
     sources = sorted({s for s, _ in partitions})
     languages = sorted({lang for _, lang in partitions})
     return [
@@ -89,7 +89,7 @@ def configs(partitions: list[tuple[str, str]], polygons: str = "polygons") -> li
         *(_config(s, f"data/{s}/*/*.parquet") for s in sources),
         *(_config(lang, f"data/*/{lang}/*.parquet") for lang in languages),
         _config("unlabelled", "unlabelled/*.parquet"),
-        _config("polygons", f"{polygons}/*.parquet"),
+        _config("shapes", f"{polygons}/*.parquet"),
     ]
 
 

@@ -5,7 +5,7 @@ language: ["fra"]
 task_categories: ["text-classification"]
 tags: ["openstreetmap", "land-use", "land-cover", "geospatial", "multilingual"]
 size_categories: ["n<1K"]
-configs: [{"config_name": "all", "data_files": [{"split": "train", "path": "data/*/*/*.parquet"}], "default": true}, {"config_name": "wikipedia", "data_files": [{"split": "train", "path": "data/wikipedia/*/*.parquet"}]}, {"config_name": "fra_Latn", "data_files": [{"split": "train", "path": "data/*/fra_Latn/*.parquet"}]}, {"config_name": "unlabelled", "data_files": [{"split": "train", "path": "unlabelled/*.parquet"}]}, {"config_name": "polygons", "data_files": [{"split": "train", "path": "polygons/shapes/*.parquet"}]}, {"config_name": "embeddings", "data_files": [{"split": "train", "path": "embeddings/*.parquet"}]}]
+configs: [{"config_name": "all", "data_files": [{"split": "train", "path": "data/*/*/*.parquet"}], "default": true}, {"config_name": "wikipedia", "data_files": [{"split": "train", "path": "data/wikipedia/*/*.parquet"}]}, {"config_name": "fra_Latn", "data_files": [{"split": "train", "path": "data/*/fra_Latn/*.parquet"}]}, {"config_name": "unlabelled", "data_files": [{"split": "train", "path": "unlabelled/*.parquet"}]}, {"config_name": "shapes", "data_files": [{"split": "train", "path": "polygons/shapes/*.parquet"}]}, {"config_name": "embeddings", "data_files": [{"split": "train", "path": "embeddings/*.parquet"}]}]
 ---
 
 # GeoReSeT Corpus
@@ -18,7 +18,7 @@ configs: [{"config_name": "all", "data_files": [{"split": "train", "path": "data
 
 📊 **[How much do the sentences say?](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment)** GeoReSeT Corpus Assessment measures how well an LLM or a nearest-neighbour vote recovers the habitat and land cover of each place from these sentences.
 
-Sentences come from the websites, `description` tags and Wikipedia / Wikivoyage articles linked to OpenStreetMap polygons. Every row is one sentence with a boolean `landuse` label, the language, and the location of the polygon it describes. Polygon shapes are in a separate `polygons` table.
+Sentences come from the websites, `description` tags and Wikipedia / Wikivoyage articles linked to OpenStreetMap polygons. Every row is one sentence with a boolean `landuse` label, the language, and the location of the polygon it describes. Polygon shapes are in a separate `shapes` config.
 
 **The full dataset**, all sentences:
 
@@ -65,7 +65,7 @@ WHERE s.region = 'afghanistan' AND s.landuse;
 | wikipedia | 10 | 50 | 3 | 1 | 2 | 40.0% |
 | **total** | 10 | 50 | 3 | 1 | 2 | 40.0% |
 
-`polygons` counts distinct polygons linked to the sentences; the `polygons` table holds all 7. Words are whitespace-separated tokens, so Chinese, Japanese and Thai are undercounted.
+`polygons` counts distinct polygons linked to the sentences; the `shapes` config holds all 7. Words are whitespace-separated tokens, so Chinese, Japanese and Thai are undercounted.
 
 ![Sentences per language, top 20](assets/languages.png)
 
@@ -98,7 +98,7 @@ Polygon areas, over all 7 polygons:
 | `url` | string | Website, OSM object, or Wikipedia / Wikivoyage revision permalink |
 | `license` | string | License of the text: `ODbL-1.0`, `CC-BY-SA-4.0` or `other` |
 
-The `polygons` config holds one row per polygon: `polygon_id`, `osm_type`, `osm_id`, `name`, `osm_tag`, `region`, `continent`, `lat`, `lon`, `area_m2` and `geometry` (WKB, [GeoParquet](https://geoparquet.org) 1.1, WGS 84).
+The `shapes` config holds one row per polygon: `polygon_id`, `osm_type`, `osm_id`, `name`, `osm_tag`, `region`, `continent`, `lat`, `lon`, `area_m2` and `geometry` (WKB, [GeoParquet](https://geoparquet.org) 1.1, WGS 84).
 
 ### Languages
 
@@ -182,7 +182,7 @@ polygons/shapes/train-*.parquet             polygon shapes (GeoParquet)
 embeddings/train-*.parquet                 relevant sentences, one vector each (see [Methodology](#methodology))
 ```
 
-Configs: `all` (default), one per source, one per language, `unlabelled`, `polygons`, `embeddings`.
+Configs: `all` (default), one per source, one per language, `unlabelled`, `shapes`, `embeddings`.
 
 ## Methodology
 

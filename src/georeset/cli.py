@@ -7,7 +7,7 @@ from typing import Annotated
 import typer
 from huggingface_hub import HfApi
 
-from georeset import embed_missing, embedding, explorer, hub, pca, translation_drop
+from georeset import embed_missing, embedding, explorer, hub, pca, reshard, translation_drop
 from georeset.build import pipeline, release, stage
 from georeset.build.release import REPO
 from georeset.embed_queue import Queue
@@ -381,3 +381,14 @@ def explorer_publish(
     """Upload the explorer's data to its dataset, and the app to its Space."""
     typer.echo(explorer.publish_data(data))
     typer.echo(explorer.publish_app(app_dir))
+
+
+@app.command("reshard")
+def reshard_cmd(
+    folder: Annotated[str, typer.Option(help="The dataset folder to reshard, e.g. embeddings.")],
+    target_mb: Annotated[int, typer.Option(help="Target size of each file, in MB.")] = 300,
+    work: Work = Path("/tmp/georeset-reshard"),
+) -> None:
+    """Rewrite one folder as train-NNNNN-of-MMMMM files of about --target-mb, in one commit (CPU job)."""
+    for name in reshard.run(REPO, folder, work, target_mb * 10**6):
+        typer.echo(name)
