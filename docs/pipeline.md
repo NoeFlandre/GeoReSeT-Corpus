@@ -128,3 +128,16 @@ georeset translate-finalize --pr <number>   # after reviewing the pull request t
 ```
 
 `<repo>` is the path of this repository on the Grid'5000 site, and `<g5k-dispatch>` the path of the dispatcher.
+
+## Reshard a folder
+
+`georeset reshard --folder <folder>` rewrites one folder of the dataset as `train-NNNNN-of-MMMMM.parquet` files
+of about `--target-mb` (300 by default), in one commit whose parent is the revision it read, so a folder that
+changed meanwhile is left alone. Rows keep their order, so folders read side by side (sentences and vectors)
+still line up, and the row count is checked before anything is sent. It streams the files in batches, so a file
+larger than memory is fine; the node needs about twice the folder's size free in `/tmp`.
+
+```bash
+oarsub -q abaca -p "gpu_count=0" -l nodes=1,walltime=6:00 -n georeset-reshard \
+  "FOLDER=embeddings bash <repo>/scripts/g5k/reshard_job.sh"
+```
