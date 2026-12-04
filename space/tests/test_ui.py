@@ -230,3 +230,9 @@ def test_the_detail_choice_pins_a_size_or_leaves_it_to_the_zoom(explorer):
     set_detail = next(d for d in demo.fns.values() if d.name == "set_detail")
     assert set_detail.fn(str(COARSE)) == (COARSE, False)
     assert set_detail.fn("auto")[1] is True
+
+
+def test_the_page_offers_only_the_search_as_an_api(explorer):
+    api = ui.blocks(explorer).get_api_info()
+    assert list(api["named_endpoints"]) == ["/search"]
+    assert api["unnamed_endpoints"] == {}
