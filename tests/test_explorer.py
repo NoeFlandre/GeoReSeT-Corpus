@@ -252,11 +252,14 @@ def test_publish_app_still_uploads_when_the_space_never_had_data(tmp_path, monke
 
         def upload_folder(self, **options):
             calls.append("upload")
+            uploads.append(options)
             return type("Info", (), {"commit_url": "https://hf.co/c/2"})()
 
+    uploads = []
     monkeypatch.setattr(explorer, "HfApi", Api)
     assert explorer.publish_app(tmp_path) == "https://hf.co/c/2"
     assert calls == ["create", "upload"]
+    assert uploads[0]["ignore_patterns"] == ["**/__pycache__/**", "*.pyc"]  # no bytecode on the Space
 
 
 def _shard(folder: Path, name: str, rows: list[tuple[str, np.ndarray]]) -> None:

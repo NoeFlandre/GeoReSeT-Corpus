@@ -374,6 +374,7 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
 SPACE = EXPLORER_SPACE
 DATA_REPO = "NoeFlandre/GeoReSeT-Corpus-Explorer-data"
 APP = ("README.md", "app.py", "requirements.txt", "explorer/**")  # what the Space runs, from ``space/``
+BYTECODE = ["**/__pycache__/**", "*.pyc"]  # left by the Space's tests, never uploaded
 DATA_CARD = """---
 license: other
 pretty_name: GeoReSeT Corpus Explorer data
@@ -413,6 +414,7 @@ def publish_app(app: Path, space: str = SPACE) -> str:
         repo_type="space",
         allow_patterns=list(APP),
         delete_patterns=list(APP),
+        ignore_patterns=BYTECODE,
         commit_message="App",
     )
     return str(info.commit_url)
