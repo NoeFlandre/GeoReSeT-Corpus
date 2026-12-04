@@ -1,6 +1,6 @@
 .PHONY: check lint type test crap mutate docs run hero
 
-check: lint type test crap  ## Everything CI would run, fast
+check: lint type test crap docs  ## Everything CI runs
 
 lint:
 	uv run ruff format --check .
