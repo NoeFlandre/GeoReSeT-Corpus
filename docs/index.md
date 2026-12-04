@@ -11,4 +11,4 @@ It merges three labelled source datasets into one clean, sentence-level dataset:
 | `osm-polygon-description-tag-landuse` | OSM `description*` tags |
 | `osm-polygon-wikidata-and-wikipedia-landuse` | Wikipedia and Wikivoyage articles |
 
-Start with the [status and handoff](status.md) page for what is done and what is next. The [pipeline](pipeline.md) page describes each stage.
+Start with the [status](status.md) page for what is done and what is next. The [pipeline](pipeline.md) page describes each stage.

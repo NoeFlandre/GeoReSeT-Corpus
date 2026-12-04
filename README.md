@@ -49,19 +49,13 @@ It has three repositories, each with its dataset on the Hugging Face Hub:
 
 | Repository | Dataset | What it does |
 |---|---|---|
-| [GeoReSeT-Corpus](https://github.com/NoeFlandre/GeoReSeT-Corpus) | [`NoeFlandre/GeoReSeT-Corpus`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) | Builds the corpus: multilingual sentences tied to OpenStreetMap polygons, labelled for land-use relevance, translated and embedded. |
-| [GeoReSeT-geotagged-photos](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos) | [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos) | Recovers geotagged photos and describes each one: embeddings, a landscape score and a caption. |
-| [GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment) | [`NoeFlandre/GeoReSeT-Corpus-Assessment`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment) | Evaluates the corpus: how well an LLM recovers the EUNIS habitat classes of a place from its text. |
+| [GeoReSeT-Corpus](https://github.com/NoeFlandre/GeoReSeT-Corpus) | [`NoeFlandre/GeoReSeT-Corpus`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus) | Builds the corpus: multilingual sentences tied to OpenStreetMap polygons, labelled for land-use relevance by two LLMs, translated to English and embedded. |
+| [GeoReSeT-geotagged-photos](https://github.com/NoeFlandre/GeoReSeT-geotagged-photos) | [`NoeFlandre/GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos) | Recovers geotagged photos from public platforms and describes each one: two captions, their embeddings and a landscape score. |
+| [GeoReSeT-Corpus-Assessment](https://github.com/NoeFlandre/GeoReSeT-Corpus-Assessment) | [`NoeFlandre/GeoReSeT-Corpus-Assessment`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment) | Evaluates both: how well an LLM or a nearest-neighbour vote recovers the EUNIS habitat or WorldCover land cover of a place from its sentences or its photo captions. |
 
-Data flow:
-
-1. **Corpus** (this repository) builds sentences tied to OpenStreetMap polygons, labels them for relevance, translates and embeds them. It publishes [`GeoReSeT-Corpus`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus).
-2. **Photos** recovers geotagged photos from public platforms and describes each one with a caption, a caption embedding and a landscape score. It publishes [`GeoReSeT-geotagged-photos`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-geotagged-photos).
-3. **Assessment** reads the corpus and the photos, and measures how well an LLM or a nearest-neighbour method recovers the EUNIS habitat class of a place from its text or its captions. It publishes [`GeoReSeT-Corpus-Assessment`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment).
-
-All heavy computation runs on [Grid'5000](https://www.grid5000.fr), in the `abaca` queue only. Laptops are for ssh, git and text edits.
-
-Where things stand: each repository has a status page (`docs/status.md`) that lists what is done and what is next. Open items are issues labelled `pending`.
+The corpus and the photos are built independently; the assessment reads both, each pinned to a fixed revision.
+All heavy computation runs on [Grid'5000](https://www.grid5000.fr). Each repository's `docs/status.md` says what is
+done and what is next; open items are GitHub issues labelled `pending`.
 
 ## Citation
 
