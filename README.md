@@ -1,6 +1,7 @@
 # GeoReSeT Corpus
 
 [![CI](https://github.com/NoeFlandre/GeoReSeT-Corpus/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NoeFlandre/GeoReSeT-Corpus/actions/workflows/ci.yml?query=branch%3Amain)
+[![Release](https://img.shields.io/github/v/release/NoeFlandre/GeoReSeT-Corpus)](https://github.com/NoeFlandre/GeoReSeT-Corpus/releases)
 [![License: MIT](https://img.shields.io/github/license/NoeFlandre/GeoReSeT-Corpus?color=blue)](LICENSE)
 [![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](pyproject.toml)
 [![Dataset on the Hub](https://img.shields.io/badge/%F0%9F%A4%97%20dataset-GeoReSeT--Corpus-yellow)](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus)
