@@ -1,5 +1,11 @@
 # GeoReSeT Corpus
 
+[![CI](https://github.com/NoeFlandre/GeoReSeT-Corpus/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/NoeFlandre/GeoReSeT-Corpus/actions/workflows/ci.yml?query=branch%3Amain)
+[![License: MIT](https://img.shields.io/github/license/NoeFlandre/GeoReSeT-Corpus?color=blue)](LICENSE)
+[![Python 3.13+](https://img.shields.io/badge/python-3.13%2B-blue)](pyproject.toml)
+[![Dataset on the Hub](https://img.shields.io/badge/%F0%9F%A4%97%20dataset-GeoReSeT--Corpus-yellow)](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus)
+[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-2.1-4baaaa.svg)](CODE_OF_CONDUCT.md)
+
 ![How the corpus is made](src/georeset/publish/assets/hero.png)
 
 Builds and publishes [`NoeFlandre/GeoReSeT-Corpus`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus):
@@ -30,6 +36,8 @@ make check   # ruff format and lint, ty, pytest at 100% coverage, CRAP < 6
 make docs    # documentation site
 make hero    # the pipeline drawing at the top of the card (tools/hero, Node)
 ```
+
+How to report a problem, set up and send a pull request: [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Part of GeoReSeT
 
