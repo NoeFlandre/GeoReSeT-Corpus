@@ -36,10 +36,12 @@ _PART = re.compile(r"^<!-- (\w+) -->\n", re.MULTILINE)
 
 
 def fmt(n: int) -> str:
+    """An integer with thousands separators."""
     return f"{n:,}"
 
 
 def pct(x: float) -> str:
+    """A share as a percentage with one decimal."""
     return f"{x:.1%}"
 
 
@@ -113,6 +115,7 @@ def size_category(n: int) -> str:
 
 
 def iso_codes(languages: list[str]) -> list[str]:
+    """The distinct ISO codes of ``languages``, without the undetermined one, sorted."""
     return sorted({lang.split("_")[0] for lang in languages if lang != UNDETERMINED})
 
 
@@ -178,6 +181,8 @@ class English:
 
 @dataclass(frozen=True)
 class Context:
+    """Everything the dataset card template needs, computed from the release."""
+
     repo_id: str
     by_source: pl.DataFrame
     continents: pl.DataFrame
@@ -481,6 +486,7 @@ def _method_steps(parts: dict[str, str]) -> str:
 
 
 def render(ctx: Context) -> str:
+    """The dataset card, rendered from its template."""
     total = _total(ctx)
     template = Template(TEMPLATE.read_text())
     languages = sorted({lang for _, lang in ctx.partitions})

@@ -5,12 +5,20 @@ from pathlib import Path
 import polars as pl
 
 from georeset.normalize.osm import polygon_id
-from georeset.sources.base import Source, Staged, attach_text, finish_sentences, geojson_polygons
+from georeset.sources.base import (
+    Source,
+    Staged,
+    attach_text,
+    finish_sentences,
+    geojson_polygons,
+    labelled_rows,
+)
 
 FIELDS = ("website", "contact_website")
 
 
 def files(stem: str) -> dict[str, str]:
+    """The files of one region in the website dataset, by role."""
     return {
         "polygons": f"polygons/{stem}.parquet",
         "labels": f"labels/polygons/{stem}.parquet",
@@ -56,19 +64,11 @@ def _sentences(docs: pl.DataFrame, labels: pl.DataFrame) -> pl.DataFrame:
     docs_text = canonical.select(
         polygon_id="raw_id", field="field", sentences="sentences", full_text="full_text"
     )
-    return attach_text(labelled, docs_text, ["polygon_id", "field"]).select(
-        source=pl.lit("website"),
-        doc_key="url",
-        position="sentence_index",
-        text="text",
-        label="label",
-        failure_reason="failure_reason",
-        language="language",
-        url="url",
-    )
+    return labelled_rows(attach_text(labelled, docs_text, ["polygon_id", "field"]), "website", "url", "url")
 
 
 def transform(paths: dict[str, Path]) -> Staged:
+    """Stage one region of the website dataset from its downloaded files."""
     labels = pl.read_parquet(paths["labels"], columns=LABEL_COLUMNS)  # pragma: no mutate (speed)
     labels = labels.rename({"decision": "label"})
     docs = _docs(paths["polygons"])

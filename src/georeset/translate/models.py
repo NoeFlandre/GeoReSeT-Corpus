@@ -24,7 +24,7 @@ class Nllb:
 
     def __init__(
         self, model: Path, translator: Any = None, tokenizer: Any = None, batch_tokens: int = BATCH_TOKENS
-    ):
+    ) -> None:
         if translator is None:  # pragma: no cover (needs a GPU)
             import ctranslate2  # ty: ignore[unresolved-import]
 
@@ -41,9 +41,11 @@ class Nllb:
         return self.tokenizer(list(texts)).input_ids
 
     def count(self, texts: Sequence[str], language: str) -> list[int]:
+        """Source tokens of each text, without the special tokens."""
         return [len(ids) - 2 for ids in self._ids(texts, language)]
 
     def translate(self, texts: Sequence[str], language: str, budgets: Sequence[int]) -> list[Output]:
+        """Translate ``texts`` from ``language`` to English, each within its token budget."""
         sources = [self.tokenizer.convert_ids_to_tokens(ids) for ids in self._ids(texts, language)]
         results = self.translator.translate_batch(
             sources,
@@ -66,7 +68,7 @@ class Nllb:
 class GlotLid:
     """GlotLID v4, the benchmark's language identifier; texts are flattened to one line."""
 
-    def __init__(self, model: Any = None):
+    def __init__(self, model: Any = None) -> None:
         if model is None:  # pragma: no cover (downloads the model)
             import fasttext  # ty: ignore[unresolved-import]
             from huggingface_hub import hf_hub_download
@@ -84,6 +86,7 @@ class GlotLid:
         return [label for label, _ in pairs], [p for _, p in pairs]
 
     def labels(self, texts: Sequence[str]) -> list[str]:
+        """The language GlotLID detects for each text."""
         return self.predict(texts)[0]
 
 

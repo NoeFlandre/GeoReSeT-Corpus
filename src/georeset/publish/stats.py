@@ -83,10 +83,12 @@ def _ranked(rows: pl.LazyFrame, key: str) -> pl.DataFrame:
 
 
 def top_languages(data: pl.LazyFrame, n: int) -> pl.DataFrame:
+    """The ``n`` languages with the most sentences."""
     return _ranked(data, "language").head(n)
 
 
 def by_continent(data: pl.LazyFrame) -> pl.DataFrame:
+    """Sentences and polygons per continent, most sentences first."""
     sentences = _collect(data.group_by("continent").agg(sentences=pl.len().cast(pl.Int64)))
     joined = sentences.join(_polygons(data, "continent"), on="continent")
     return joined.sort("sentences", "continent", descending=[True, False])
@@ -137,11 +139,14 @@ def group_sums(groups: np.ndarray, values: np.ndarray) -> tuple[np.ndarray, np.n
 
 @dataclass(frozen=True)
 class Pca:
+    """A fitted principal component analysis."""
+
     mean: np.ndarray  # (dims,)
     components: np.ndarray  # (k, dims), unit rows
     explained: np.ndarray  # (k,) share of the total variance
 
     def scores(self, x: np.ndarray) -> np.ndarray:
+        """Project the rows of ``x`` on the components."""
         return (x - self.mean) @ self.components.T
 
 
@@ -192,6 +197,7 @@ def translation_flags(rows: pl.LazyFrame) -> pl.DataFrame:
 
 
 def translation_languages(rows: pl.LazyFrame) -> int:
+    """How many distinct languages were translated to English."""
     return _collect(rows.select(pl.col("translation_language").drop_nulls().n_unique())).item()
 
 

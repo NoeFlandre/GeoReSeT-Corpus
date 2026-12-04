@@ -87,18 +87,51 @@ dev = [
     "mkdocs-material>=9.7.7",
     "mkdocstrings[python]>=1.0.8",
     "mutmut>=3.8.0",
+    "pylint>=4.1.4",
     "pytest>=9.1.1",
     "pytest-cov>=7.1.0",
     "radon>=6.0.1",
     "ruff>=0.17.2",
     "ty>=0.0.91",
+    "vulture>=2.16",
 ]
 
 [tool.ruff]
 line-length = 110
 
 [tool.ruff.lint]
-select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF", "D", "ANN"]
+# Every public module, class and function has a docstring; dunder methods and __init__ are described by
+# their class.
+ignore = ["D105", "D107"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.flake8-annotations]
+allow-star-arg-any = true  # **kwargs passed through to matplotlib
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "ANN"]
+# Wrappers of untyped GPU libraries (transformers, CTranslate2, fastText): their objects are Any.
+"src/georeset/label/tokenizer.py" = ["ANN401"]
+"src/georeset/translate/models.py" = ["ANN401"]
+
+# --- Dead code (YAGNI) and duplicate code (DRY) ---------------------------------
+
+[tool.vulture]
+paths = ["src", "tests", "tools"]
+min_confidence = 60
+ignore_decorators = ["@app.command"]  # the CLI's commands, reached by name
+# Columns of the labelling run's rows, written to Parquet from the dataclass and never read in code.
+ignore_names = ["generated_tokens", "accepted_drafts", "proposed_drafts"]
+
+[tool.pylint.similarities]
+min-similarity-lines = 4
+ignore-comments = true
+ignore-docstrings = true
+ignore-imports = true
+ignore-signatures = true
 
 [tool.pytest.ini_options]
 pythonpath = [".", "tests"]

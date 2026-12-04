@@ -26,6 +26,7 @@ def units(paths: Iterable[str]) -> list[str]:
 
 
 def pattern(unit: str) -> str:
+    """The files of one unit in the release."""
     return f"{UNLABELLED}/*.parquet" if unit == UNLABELLED else f"data/*/{unit}/*.parquet"
 
 
@@ -51,6 +52,7 @@ def to_translate(routed: pl.DataFrame) -> pl.DataFrame:
 
 
 def ordered(work: pl.DataFrame) -> pl.DataFrame:
+    """Work sorted by language, then text length, so batches hold texts of similar length."""
     return work.sort(pl.col("translation_language"), pl.col("text").str.len_chars(), pl.col("key"))
 
 
@@ -74,6 +76,7 @@ class Plan:
         self.overrides: list[pl.DataFrame] = []
 
     def add(self, frame: pl.DataFrame, identify: Identify) -> None:
+        """Detect the languages of ``frame``, route its rows and keep what must be translated."""
         detected = detect(frame, identify)
         routed = route.routed(frame.lazy(), detected.lazy()).collect()
         self.counts.update(dict(routed["translation"].value_counts().iter_rows()))
@@ -81,12 +84,14 @@ class Plan:
         self.overrides.append(detected)
 
     def texts(self) -> pl.DataFrame:
+        """The distinct texts to translate, ordered."""
         work = pl.concat(self.work) if self.work else pl.DataFrame(schema=_WORK_SCHEMA)
         # pragma: no mutate start (a key fixes its row, which ordered() sorts)
         return ordered(work.unique("key", maintain_order=True))
         # pragma: no mutate end
 
     def summary(self, texts: pl.DataFrame) -> dict[str, int]:
+        """Rows per route, then the distinct texts and their characters."""
         return {**dict(sorted(self.counts.items())), "distinct": texts.height, "characters": _chars(texts)}
 
 

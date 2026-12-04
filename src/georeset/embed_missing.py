@@ -19,6 +19,7 @@ import threading
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 import polars as pl
@@ -95,6 +96,28 @@ class Pacer:
 PACER = Pacer(DOWNLOADS_PER_SECOND)
 
 
+class Remote(Protocol):
+    """A revision of the dataset that can be listed and read."""
+
+    ref: str  # a tag, a commit, or refs/pr/<n>
+
+    def files(self, folder: str) -> list[str]:
+        """Parquet files under ``folder`` at this revision, sorted."""
+        ...
+
+    def read(self, path: str, columns: list[str], rows: int | None = None) -> pa.Table:
+        """``columns`` of ``path``, or its first ``rows`` rows."""
+        ...
+
+    def schema(self, path: str) -> pa.Schema:
+        """The Arrow schema of the Parquet file at ``path``."""
+        ...
+
+    def open_pull_request(self, title: str) -> int:
+        """Open a pull request on the dataset and return its number."""
+        ...
+
+
 class HubRemote:
     """A revision of the dataset: its parquet files, each downloaded once to a local cache, then read there.
 
@@ -109,13 +132,13 @@ class HubRemote:
         self._local_paths: dict[str, Path] = {}  # each file once
 
     def files(self, folder: str) -> list[str]:
+        """Parquet files under ``folder`` at this revision, sorted."""
         if self._listing is None:
             self._listing = HfApi().list_repo_files(REPO, repo_type="dataset", revision=self.ref)
         return sorted(p for p in self._listing if p.startswith(f"{folder}/") and p.endswith(".parquet"))
 
     def _local(self, path: str) -> Path:
         """``path`` of the revision, downloaded on first use (retried on the Hub's 429 answers)."""
-
         if path not in self._local_paths:
 
             def load() -> Path:
@@ -137,9 +160,11 @@ class HubRemote:
         return pa.Table.from_batches([next(parquet.iter_batches(batch_size=rows, columns=columns))])
 
     def schema(self, path: str) -> pa.Schema:
+        """The Arrow schema of the Parquet file at ``path``."""
         return pq.ParquetFile(self._local(path)).schema_arrow
 
     def open_pull_request(self, title: str) -> int:
+        """Open a pull request on the dataset and return its number."""
         return HfApi().create_pull_request(REPO, title=title, repo_type="dataset").num
 
 
@@ -152,7 +177,7 @@ def relevant(lfm: pl.DataFrame, gemma: pl.DataFrame) -> pl.DataFrame:
     return yes
 
 
-def stored(remote, folder: str) -> pl.Series:
+def stored(remote: Remote, folder: str) -> pl.Series:
     """The keys of a folder's vectors, one per row."""
     column = KEY_COLUMN[folder]
     frames = [pl.DataFrame(remote.read(path, [column])) for path in remote.files(folder)]
@@ -193,11 +218,13 @@ def write_items(track: str, rows: pl.DataFrame, queue: Queue, size: int = ROWS_P
 
 
 def cosines(stored_vectors: np.ndarray, fresh: np.ndarray) -> np.ndarray:
+    """Cosine similarity of each stored vector with its freshly computed one."""
     dot = np.sum(stored_vectors * fresh, axis=1)
     return dot / (np.linalg.norm(stored_vectors, axis=1) * np.linalg.norm(fresh, axis=1))
 
 
 def read_plan(queue: Queue) -> dict:
+    """The plan written to the queue when the run was planned."""
     return json.loads((queue.root / "plan.json").read_text())
 
 
@@ -206,7 +233,9 @@ def pr_remote(queue: Queue) -> HubRemote:
     return HubRemote(f"refs/pr/{read_plan(queue)['pr']}")
 
 
-def _gather(remote, rel: pl.DataFrame, have: dict[str, pl.Series], canary_keys: list[str]):
+def _gather(
+    remote: Remote, rel: pl.DataFrame, have: dict[str, pl.Series], canary_keys: list[str]
+) -> tuple[dict[str, list[pl.DataFrame]], dict[str, str]]:
     """One data file at a time, only the missing texts kept: per track, their frames; and the canary texts."""
     parts: dict[str, list[pl.DataFrame]] = {"orig": [], "en": []}
     found: dict[str, str] = {}
@@ -243,7 +272,7 @@ def _write_targets(todo: dict[str, pl.DataFrame], queue: Queue) -> None:
     pl.concat(keys).write_parquet(queue.root / "targets.parquet")
 
 
-def plan(queue: Queue, remote, title: str = PR_TITLE) -> dict:
+def plan(queue: Queue, remote: Remote, title: str = PR_TITLE) -> dict:
     """Write the work items, the targets, the canary and ``plan.json`` (the mark that planning is done)."""
     queue.ensure()
     if (queue.root / "plan.json").exists():
@@ -355,17 +384,17 @@ def _count_problems(folder: str, expected: pl.Series, found: pl.Series) -> list[
     return problems
 
 
-def _new_files(remote, track: str) -> list[str]:
+def _new_files(remote: Remote, track: str) -> list[str]:
     """The track's files the work added to its folder."""
     return [p for p in remote.files(FOLDERS[track]) if p.rsplit("/", 1)[-1].startswith(f"train-{track}-")]
 
 
-def _type_problems(remote, paths: list[str]) -> list[str]:
+def _type_problems(remote: Remote, paths: list[str]) -> list[str]:
     kinds = {path: remote.schema(path).field("vector").type for path in paths}
     return [f"{path}: vector is {kind}" for path, kind in kinds.items() if not _is_vector(kind)]
 
 
-def _folder_problems(remote, track: str, expected: pl.Series) -> list[str]:
+def _folder_problems(remote: Remote, track: str, expected: pl.Series) -> list[str]:
     """What is wrong with one track's new files: their vector type, then their keys against ``expected``."""
     folder = FOLDERS[track]
     column = KEY_COLUMN[folder]
@@ -376,7 +405,7 @@ def _folder_problems(remote, track: str, expected: pl.Series) -> list[str]:
     return _type_problems(remote, new) + _count_problems(folder, expected, pl.concat(frames)[column])
 
 
-def check(queue: Queue, remote) -> list[str]:
+def check(queue: Queue, remote: Remote) -> list[str]:
     """What is wrong with the pull request's new vectors against the targets; empty when it fits."""
     expected = pl.read_parquet(queue.root / "targets.parquet")
     return [

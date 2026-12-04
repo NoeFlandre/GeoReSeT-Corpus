@@ -1,5 +1,8 @@
-"""A published release of the corpus: fetch it with the context its card keeps (pins, translation summary),
-and finalize the pull request that makes the next one."""
+"""A published release of the corpus, and the pull request that makes the next one.
+
+Fetches a release with the context its card keeps (pins, translation summary), and finalizes the pull request
+that makes the next release.
+"""
 
 import json
 import re
@@ -48,8 +51,9 @@ def _write(path: Path, value: dict) -> None:
 
 
 def restore_context(work: Path) -> None:
-    """What the card needs that only the release's card keeps (``work/corpus/README.md``): the labels'
-    upstream pins and the translation summary.
+    """What the card needs that only the release's card keeps.
+
+    Read from ``work/corpus/README.md``: the labels' upstream pins and the translation summary.
     """
     card = (work / "corpus" / "README.md").read_text()
     pins = {repo: rev for repo, rev in card_revisions(card).items() if repo not in NOT_SOURCES}

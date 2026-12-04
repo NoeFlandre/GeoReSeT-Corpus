@@ -10,12 +10,16 @@ import matplotlib
 matplotlib.use("Agg")
 import itertools
 import textwrap
+from typing import Any
 
 import matplotlib.pyplot as plt
 import numpy as np
 import polars as pl
+from matplotlib.axes import Axes
 from matplotlib.collections import PolyCollection
+from matplotlib.colorbar import Colorbar
 from matplotlib.colors import BoundaryNorm, LinearSegmentedColormap, ListedColormap, Normalize, to_rgba
+from matplotlib.figure import Figure
 from matplotlib.patches import Polygon
 
 from georeset.normalize.languages import display_name
@@ -42,21 +46,27 @@ LEVELS = 11
 CAPTION_WIDTH = 100  # characters per line of a caption or bar label: the text stays within the map's width
 
 
-def _figure(width: float, height: float):
+def _figure(width: float, height: float) -> tuple[Figure, Axes]:
     fig, ax = plt.subplots(figsize=(width, height), dpi=200)
     fig.patch.set_facecolor(SURFACE)
     ax.set_facecolor(SURFACE)
     return fig, ax
 
 
-def _save(fig, path: Path) -> Path:
+def _save(fig: Figure, path: Path) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, bbox_inches="tight", facecolor=SURFACE)
     plt.close(fig)
     return path
 
 
-def _cells(ax, cells: np.ndarray, values=None, colours=None, **kwargs) -> PolyCollection:
+def _cells(
+    ax: Axes,
+    cells: np.ndarray,
+    values: np.ndarray | None = None,
+    colours: np.ndarray | None = None,
+    **kwargs: Any,
+) -> PolyCollection:
     """``cells`` as their projected outlines, coloured by ``values`` (``cmap``, ``norm``) or ``colours``."""
     rings, owners = cell_rings(cells)
     drawn = PolyCollection(rings, linewidths=0.1, **kwargs)
@@ -71,14 +81,15 @@ def _cells(ax, cells: np.ndarray, values=None, colours=None, **kwargs) -> PolyCo
     return drawn
 
 
-def _grey(ax, cells: np.ndarray) -> None:
+def _grey(ax: Axes, cells: np.ndarray) -> None:
     """``cells`` in light grey, under the data."""
     _cells(ax, cells, colours=np.tile(to_rgba(EMPTY), (len(cells), 1)))
 
 
-def _colour(hexes) -> list[int]:
+def _colour(hexes: PolyCollection) -> list[int]:
     """Bin the cells' means on log-spaced edges; return the edges."""
     values = hexes.get_array()
+    assert values is not None  # _cells always sets the array when it colours by value
     edges = log_edges(float(values.max()) if values.size else 1, LEVELS)
     bins = len(edges) - 1
     hexes.set_cmap(ListedColormap(LinearSegmentedColormap.from_list("ramp", RAMP)(np.linspace(0, 1, bins))))
@@ -86,7 +97,7 @@ def _colour(hexes) -> list[int]:
     return edges
 
 
-def _colorbar(fig, ax, hexes, edges: list[int], label: str) -> None:
+def _colorbar(fig: Figure, ax: Axes, hexes: PolyCollection, edges: list[int], label: str) -> None:
     bar = _bar(fig, ax, hexes, label)
     bar.set_ticks([(lo + hi) / 2 for lo, hi in itertools.pairwise(edges)], labels=edge_labels(edges))
 
@@ -96,7 +107,7 @@ def _wrapped(text: str) -> str:
     return "\n".join(textwrap.fill(line, CAPTION_WIDTH) for line in text.split("\n"))
 
 
-def _bar(fig, ax, hexes, label: str, **kwargs):
+def _bar(fig: Figure, ax: Axes, hexes: PolyCollection, label: str, **kwargs: Any) -> Colorbar:
     """A horizontal colour bar under the map, in the card's quiet style."""
     bar = fig.colorbar(hexes, ax=ax, orientation="horizontal", fraction=0.04, pad=0.02, aspect=40, **kwargs)
     bar.ax.tick_params(colors=TEXT_SECONDARY, labelsize=8, length=0)
@@ -123,7 +134,7 @@ def world_map(
     return _save(fig, path)
 
 
-def _world(ax) -> None:
+def _world(ax: Axes) -> None:
     """Equal Earth extent over the maps' latitudes, no axes."""
     x = outline()[:, 0]
     _, y = equal_earth(np.zeros(2), np.array(LATITUDES))

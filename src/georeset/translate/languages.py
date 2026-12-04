@@ -87,6 +87,7 @@ def nllb(language: pl.Expr, text: pl.Expr) -> pl.Expr:
 
 
 def to_cyrillic(text: pl.Expr) -> pl.Expr:
+    """Serbian Latin text written in Cyrillic."""
     return text.str.replace_many(SERBIAN, leftmost=True)
 
 

@@ -84,6 +84,7 @@ def rewrite(path: Path, overrides: pl.DataFrame, translations: pl.DataFrame) -> 
 
 
 def load_translations(paths: list[Path]) -> pl.DataFrame:
+    """The translations in ``paths``, one row per key."""
     if not paths:
         return pl.DataFrame(schema=TRANSLATIONS_SCHEMA)
     return pl.concat([pl.read_parquet(p) for p in paths]).unique("key", maintain_order=True)

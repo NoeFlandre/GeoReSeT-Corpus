@@ -45,7 +45,9 @@ def dropped(parts: list[pl.DataFrame]) -> pl.Series:
     return pl.Series(KEY, sorted(sha256_text(text) for text in texts.to_list()), dtype=pl.String)
 
 
-def keys(queue: Queue, remote) -> int:  # pragma: no cover (reads every data file of the release)
+def keys(
+    queue: Queue, remote: embed_missing.Remote
+) -> int:  # pragma: no cover (reads every data file of the release)
     """The keys to drop, from the plan's base release, into ``dropped.parquet``; returns how many."""
     parts = [verdicts(pl.DataFrame(remote.read(path, COLUMNS))) for path in remote.files("data")]
     found = dropped(parts)
@@ -54,6 +56,7 @@ def keys(queue: Queue, remote) -> int:  # pragma: no cover (reads every data fil
 
 
 def read_dropped(queue: Queue) -> pl.Series:
+    """The keys of the translations to drop."""
     return pl.read_parquet(queue.root / "dropped.parquet")[KEY]
 
 
@@ -74,7 +77,7 @@ def prune(queue: Queue, keys: pl.Series) -> int:
     return gone
 
 
-def _without(path: str, remote, keys: pl.Series, scratch: Path) -> Path | None:
+def _without(path: str, remote: embed_missing.Remote, keys: pl.Series, scratch: Path) -> Path | None:
     """``path`` rewritten without ``keys`` into ``scratch``, or ``None`` when it holds none of them."""
     found = pl.DataFrame(remote.read(path, [KEY]))[KEY]
     if not found.is_in(keys.implode()).any():
@@ -87,7 +90,9 @@ def _without(path: str, remote, keys: pl.Series, scratch: Path) -> Path | None:
     return local
 
 
-def rewrite(api: HfApi, pr: int, remote, keys: pl.Series, scratch: Path, limit: int = 20) -> int:
+def rewrite(
+    api: HfApi, pr: int, remote: embed_missing.Remote, keys: pl.Series, scratch: Path, limit: int = 20
+) -> int:
     """The pull request's ``embeddings_en`` files without ``keys``, committed ``limit`` files at a time."""
     found = ((path, _without(path, remote, keys, scratch)) for path in remote.files(FOLDER))
     changed = 0

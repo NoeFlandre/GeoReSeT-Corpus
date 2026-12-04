@@ -61,15 +61,19 @@ CORPORA = {corpus.name: corpus for corpus in (LANDUSE, ENGLISH, ENGLISH_POOL)}
 
 
 def shard_name(i: int, shards: int) -> str:
+    """The file name of shard ``i`` of ``shards``."""
     return f"train-{i:05d}-of-{shards:05d}.parquet"
 
 
 KEYS = ("id", "text_sha256", "text_en_sha256")  # what a vectors shard is keyed by, older layouts first
 
 
-def read_vectors(source) -> tuple[pl.Series, np.ndarray]:
-    """A vectors shard: its key (``id``, or the SHA-256 of its text) as ``id``, and its vectors as a float16
-    matrix (summed in float64 by chunks)."""
+def read_vectors(source: object) -> tuple[pl.Series, np.ndarray]:
+    """Read a vectors shard: its keys and its vectors.
+
+    The key (``id``, or the SHA-256 of its text) comes back as ``id``, and the vectors as a float16 matrix
+    (summed in float64 by chunks).
+    """
     names = pq.read_schema(source).names
     key = next(name for name in KEYS if name in names)
     table = pq.read_table(source, columns=[key, "vector"])
@@ -147,7 +151,7 @@ def _locate(sentences: list[Path], languages: list[str]) -> _Cells:
     return _Cells(ids, list(zip(index, positions, strict=True)), texts, total)
 
 
-def _cell_means(pairs, cells: _Cells) -> np.ndarray:
+def _cell_means(pairs: Iterable[tuple[pl.DataFrame, np.ndarray]], cells: _Cells) -> np.ndarray:
     """Second pass: each cell's mean vector, summed ``CHUNK_ROWS`` rows at a time."""
     sums = None
     for (_, vectors), (index, cell) in zip(pairs, cells.placements, strict=True):
