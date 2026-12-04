@@ -13,15 +13,16 @@
   translation's (``embeddings_en``), under ``vector_id(row, kind)``, both found by the SHA-256 of their text
   (``embed_queue.KEY_COLUMN``). A sentence already in English has one; so a query in any language meets a
   sentence in either;
-* ``places.parquet`` and ``places.npy``: each cell with at least ``PLACE_MIN`` sampled sentences, the PCA of
-  their mean text vectors (one per cell, unit length): the first three components as a colour (``r``,
-  ``g``, ``b``, each scaled between its 2nd and 98th percentile, as on the dataset card), and the first
-  ``PLACE_DIMS`` as unit vectors (float16, row for row), to find places that read alike;
-* ``breakdown.parquet``: the relevant sentences per resolution, cell, source and language, so the map's layers
-  follow its filters;
-* ``reduced.npy``: each sampled sentence's text vector, centred and projected on the sample's first
-  ``REDUCED_DIMS`` principal axes (float16, row for row with ``sentences.parquet``), so the Space computes
-  the PCA of any filter's places (sources, languages) at any resolution;
+* ``places.parquet`` and ``places.npy``: each cell with at least ``PLACE_MIN`` relevant texts with a vector,
+  the PCA of their mean text vectors (one per cell, unit length; each text counted once): the first three
+  components as a colour (``r``, ``g``, ``b``, each scaled between its 2nd and 98th percentile, as on the
+  dataset card), and the first ``PLACE_DIMS`` as unit vectors (float16, row for row), to find places that
+  read alike;
+* ``breakdown.parquet`` and ``breakdown.npy``: the relevant sentences per resolution, cell, source and
+  language (``relevant``), so the map's layers follow its filters, and the PCA of any filter's places: how
+  many texts of each have a vector (``embedded``) and their mean, centred and projected on the sample's first
+  ``REDUCED_DIMS`` principal axes (float16, row for row). A filter's place pools its rows, weighted by
+  ``embedded``, so its PCA covers every relevant text, not only the sample;
 * ``manifest.json``: the release, and the model and instruction to embed queries with.
 
 The vectors are inner-product searchable (they are L2-normalised). ``FACTORY`` compresses them to a few
@@ -31,6 +32,7 @@ hundred bytes each, so the same build scales from the sample to the whole corpus
 import contextlib
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -65,7 +67,8 @@ SENTENCE_COLUMNS = (
 TEXT, ENGLISH = 0, 1  # the kinds of vector of a sentence
 PLACE_MIN = 5  # sampled sentences a cell needs for a mean vector
 PLACE_DIMS = 128  # principal components kept to compare places
-REDUCED_DIMS = 64  # principal axes kept per sampled sentence, for the PCA of any filter's places
+REDUCED_DIMS = 64  # principal axes kept per place, source and language, for the PCA of any filter's places
+SEP = "|"  # between a group's cell, source and language
 
 
 def vector_id[T: (int, pl.Expr)](row: T, kind: int) -> T:
@@ -199,20 +202,17 @@ def read_index(path: Path) -> "faiss.Index":
     return faiss.read_index(str(path))
 
 
-def reduced(sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray) -> np.ndarray:
-    """Each sampled sentence's text vector, reduced to ``REDUCED_DIMS`` dimensions.
+def principal_axes(vectors: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """The mean of ``vectors`` and their first ``REDUCED_DIMS`` principal axes, as columns.
 
-    The vectors are centred and projected on the first principal axes of the sample's text vectors (zero past
-    the vectors' own dimension), as float16 rows of ``sentences``.
+    The axes past the vectors' own dimension are zero, so ``(v - mean) @ axes`` always has ``REDUCED_DIMS``
+    values.
     """
-    text = ids % 2 == TEXT
-    vectors = matrix[text]
-    centred = vectors - vectors.mean(axis=0)
+    centre = vectors.mean(axis=0)
+    centred = vectors - centre
     _, axes = np.linalg.eigh(centred.T @ centred)  # ascending: the main axes are the last ones
     kept = axes[:, ::-1][:, :REDUCED_DIMS]
-    out = np.zeros((sentences.height, REDUCED_DIMS), np.float16)
-    out[ids[text] // 2, : kept.shape[1]] = centred @ kept
-    return out
+    return centre, np.pad(kept, ((0, 0), (0, REDUCED_DIMS - kept.shape[1]))).astype(np.float32)
 
 
 def _pca_places(cells: list[str], means: np.ndarray) -> tuple[pl.DataFrame, np.ndarray]:
@@ -235,39 +235,99 @@ def _pca_places(cells: list[str], means: np.ndarray) -> tuple[pl.DataFrame, np.n
     return colours, unit.astype(np.float16)
 
 
-def full_means(
-    texts: pl.DataFrame, embeddings: Path, resolutions: Sequence[int] = RESOLUTIONS
-) -> dict[int, tuple[list[str], np.ndarray]]:
-    """The mean embedding of the relevant texts in each cell, at each resolution.
+def texts_of(rows: pl.LazyFrame) -> pl.DataFrame:
+    """Each relevant text once per place, source and language it is written in.
 
-    Computed from all the embedded texts, not the sample: ``{resolution: (cells, means)}`` for the cells with
-    at least ``PLACE_MIN`` texts.
-
-    ``texts`` has one row per relevant text (``text_sha256``, ``lat``, ``lon``); ``embeddings`` holds the
-    vectors, keyed by ``text_sha256``.
+    Columns ``text_sha256``, ``lat``, ``lon``, ``source`` and ``language``. ``first`` marks where the text
+    counts in the unfiltered means: the row of its smallest ``id``. So a text written at several places counts
+    once there, and in every place, source and language for the filters.
     """
-    sums: dict[int, dict[str, np.ndarray]] = {r: {} for r in resolutions}
-    counts: dict[int, dict[str, int]] = {r: {} for r in resolutions}
-    for shard in sorted(embeddings.glob("*.parquet")):
-        _accumulate_shard(texts, shard, resolutions, sums, counts)
-    return {r: _means(sums[r], counts[r]) for r in resolutions}
+    keys = ["text_sha256", "lat", "lon", "source", "language"]
+    texts = rows.group_by(keys).agg(pl.col("id").min())
+    first = pl.col("id") == pl.col("id").min().over("text_sha256")
+    return texts.with_columns(first=first).drop("id").collect(engine="streaming")
 
 
-def _accumulate_shard(
+@dataclass(frozen=True)
+class PlaceMeans:
+    """The mean text vector of each place, unfiltered and per source and language."""
+
+    places: dict[int, tuple[list[str], np.ndarray]]  # {resolution: (cells, means)}, with PLACE_MIN texts
+    groups: pl.DataFrame  # resolution, cell, source, language and its texts with a vector (``embedded``)
+    reduced: np.ndarray  # each group's mean vector on the main axes (float16, row for row with ``groups``)
+
+
+class _Running:
+    """Running sums and counts of vectors per key (a cell, or a cell, source and language) and resolution."""
+
+    def __init__(self, resolutions: Sequence[int]) -> None:
+        self.sums: dict[int, dict[str, np.ndarray]] = {r: {} for r in resolutions}
+        self.counts: dict[int, dict[str, int]] = {r: {} for r in resolutions}
+
+    def add(self, resolution: int, keys: np.ndarray, vectors: np.ndarray) -> None:
+        """Add the vectors of each key, in one shard."""
+        sums, counts = self.sums[resolution], self.counts[resolution]
+        order = np.argsort(keys, kind="stable")
+        names, starts, sizes = np.unique(keys[order], return_index=True, return_counts=True)
+        block = np.add.reduceat(vectors[order], starts, axis=0)
+        for name, total, size in zip(names, block, sizes, strict=True):
+            sums[name] = sums.get(name, 0) + total
+            counts[name] = counts.get(name, 0) + int(size)
+
+    def means(self, resolution: int) -> tuple[list[str], np.ndarray]:
+        """The mean of each key with at least ``PLACE_MIN`` vectors."""
+        sums, counts = self.sums[resolution], self.counts[resolution]
+        kept = [key for key, n in counts.items() if n >= PLACE_MIN]
+        if not kept:
+            return kept, np.zeros((0, 0), np.float32)
+        return kept, np.stack([sums[key] / counts[key] for key in kept]).astype(np.float32)
+
+    def groups(self) -> tuple[pl.DataFrame, np.ndarray]:
+        """Every key at every resolution, split into cell, source and language, with its count and mean."""
+        items = [(r, key, n) for r, counts in self.counts.items() for key, n in counts.items()]
+        schema = {"resolution": pl.Int64, "cell": pl.String, "source": pl.String, "language": pl.String}
+        rows = [(r, *key.split(SEP), n) for r, key, n in items]
+        groups = pl.DataFrame(rows, schema={**schema, "embedded": pl.Int64}, orient="row")
+        means = np.array([self.sums[r][key] / n for r, key, n in items], np.float32)
+        return groups, means.reshape(len(items), REDUCED_DIMS).astype(np.float16)
+
+
+def place_means(
     texts: pl.DataFrame,
-    shard: Path,
-    resolutions: Sequence[int],
-    sums: dict[int, dict[str, np.ndarray]],
-    counts: dict[int, dict[str, int]],
+    embeddings: Path,
+    projection: tuple[np.ndarray, np.ndarray],
+    resolutions: Sequence[int] = RESOLUTIONS,
+) -> PlaceMeans:
+    """The mean embedding of the relevant texts in each cell, at each resolution, from every embedded text.
+
+    ``texts`` is ``texts_of`` the relevant rows; ``embeddings`` holds the vectors, keyed by ``text_sha256``.
+    The places' means are full vectors, each text counted once. The groups' (cell, source, language) means
+    are on the main axes, ``(v - centre) @ axes`` for ``projection = (centre, axes)``: a filter's places pool
+    them, weighted by ``embedded``.
+    """
+    places, groups = _Running(resolutions), _Running(resolutions)
+    for shard in sorted(embeddings.glob("*.parquet")):
+        found = pl.read_parquet(shard).join(texts, on="text_sha256", how="inner")
+        if found.height:
+            _add_shard(found, projection, places, groups)
+    return PlaceMeans({r: places.means(r) for r in resolutions}, *groups.groups())
+
+
+def _add_shard(
+    found: pl.DataFrame, projection: tuple[np.ndarray, np.ndarray], places: _Running, groups: _Running
 ) -> None:
-    """Add one embedding shard's texts, located by ``texts``, to every resolution's cells."""
-    found = pl.read_parquet(shard).join(texts, on="text_sha256", how="inner")
-    if found.height == 0:
-        return
+    """Add one embedding shard's texts, located by ``texts_of``, to every resolution's places and groups."""
     vectors = np.asarray(found["vector"].to_list(), dtype=np.float32)
+    centre, axes = projection
+    reduced = (vectors - centre) @ axes
+    first = found["first"].to_numpy()
+    group = found.select(pl.concat_str(pl.lit(SEP), "source", pl.lit(SEP), "language")).to_series()
+    group = group.to_numpy().astype(str)
     unique, where = np.unique(found.select("lat", "lon").to_numpy(), axis=0, return_inverse=True)
-    for r in resolutions:
-        _accumulate(sums[r], counts[r], _cells_at(unique, r)[where.ravel()], vectors)
+    for r in places.sums:
+        cells = _cells_at(unique, r)[where.ravel()]
+        places.add(r, cells[first], vectors[first])
+        groups.add(r, np.char.add(cells, group), reduced)
 
 
 def _cells_at(places: np.ndarray, resolution: int) -> np.ndarray:
@@ -275,34 +335,11 @@ def _cells_at(places: np.ndarray, resolution: int) -> np.ndarray:
     return np.array([h3.latlng_to_cell(lat, lon, resolution) for lat, lon in places])
 
 
-def _accumulate(
-    sums: dict[str, np.ndarray], counts: dict[str, int], cells_of: np.ndarray, vectors: np.ndarray
-) -> None:
-    """Add each cell's vectors of one shard to its running sum and count."""
-    order = np.argsort(cells_of, kind="stable")
-    names, starts, sizes = np.unique(cells_of[order], return_index=True, return_counts=True)
-    block = np.add.reduceat(vectors[order], starts, axis=0)
-    for name, total, size in zip(names, block, sizes, strict=True):
-        sums[name] = sums.get(name, 0) + total
-        counts[name] = counts.get(name, 0) + int(size)
-
-
-def _means(sums: dict[str, np.ndarray], counts: dict[str, int]) -> tuple[list[str], np.ndarray]:
-    """The mean of each cell with at least ``PLACE_MIN`` texts."""
-    kept = [cell for cell, n in counts.items() if n >= PLACE_MIN]
-    if not kept:
-        return kept, np.zeros((0, 0), np.float32)
-    return kept, np.stack([sums[cell] / counts[cell] for cell in kept]).astype(np.float32)
-
-
 def full_places(
-    texts: pl.DataFrame, embeddings: Path, resolutions: Sequence[int] = RESOLUTIONS
+    places: dict[int, tuple[list[str], np.ndarray]],
 ) -> dict[int, tuple[pl.DataFrame, np.ndarray]]:
-    """The PCA colours and vectors of every resolution's places, from all their relevant texts."""
-    return {
-        r: _pca_places(cells, means)
-        for r, (cells, means) in full_means(texts, embeddings, resolutions).items()
-    }
+    """The PCA colours and vectors of every resolution's places, from their means (``PlaceMeans.places``)."""
+    return {r: _pca_places(cells, means) for r, (cells, means) in places.items()}
 
 
 def breakdown(rows: pl.LazyFrame) -> pl.DataFrame:
@@ -322,6 +359,21 @@ def breakdown(rows: pl.LazyFrame) -> pl.DataFrame:
     )
 
 
+def with_means(counts: pl.DataFrame, means: PlaceMeans) -> tuple[pl.DataFrame, np.ndarray]:
+    """``breakdown``'s rows with the means of their texts.
+
+    Adds how many of their texts have a vector (``embedded``); the means are on the main axes, row for row
+    (zero where none has a vector).
+    """
+    keys = ["resolution", "cell", "source", "language"]
+    groups = means.groups.with_row_index("at")
+    joined = counts.join(groups, on=keys, how="left", maintain_order="left")
+    at = joined["at"]
+    reduced = np.zeros((counts.height, REDUCED_DIMS), np.float16)
+    reduced[at.is_not_null().to_numpy()] = means.reduced[at.drop_nulls().to_numpy()]
+    return joined.drop("at").with_columns(pl.col("embedded").fill_null(0)), reduced
+
+
 def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory: str = FACTORY) -> dict:
     """Every file of the explorer's data into ``out``, from the release downloaded in ``release``."""
     import faiss
@@ -336,8 +388,8 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
     cells.write_parquet(out / "cells.parquet")
     ids, matrix = vectors(sentences, release)
     faiss.write_index(index(matrix, ids, factory), str(out / "index.faiss"))
-    texts = rows.sort("id").unique("text_sha256", keep="first").select("text_sha256", "lat", "lon")
-    full = full_places(texts.collect(engine="streaming"), release / "embeddings")
+    means = place_means(texts_of(rows), release / "embeddings", principal_axes(matrix[ids % 2 == TEXT]))
+    full = full_places(means.places)
     parts, alikes = [], []
     for resolution in RESOLUTIONS:
         colours, alike = full[resolution]  # every relevant text, not only the sample
@@ -350,8 +402,9 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
         )
         alikes.append(alike)
     colours = pl.concat(parts)
-    np.save(out / "reduced.npy", reduced(sentences, ids, matrix))
-    breakdown(rows).write_parquet(out / "breakdown.parquet")
+    counts, reduced = with_means(breakdown(rows), means)
+    counts.write_parquet(out / "breakdown.parquet")
+    np.save(out / "breakdown.npy", reduced)
     colours.select("resolution", "cell", "r", "g", "b", "at").write_parquet(out / "places.parquet")
     np.save(out / "places.npy", np.concatenate(alikes))
     manifest = {
@@ -391,8 +444,8 @@ reads, built from [GeoReSeT Corpus](https://huggingface.co/datasets/NoeFlandre/G
   source.
 * `sentences.parquet`: a sample of {sentences:,} relevant sentences, with their text and English translation.
 * `index.faiss`: vectors of those sentences, for search.
-* `breakdown.parquet`: relevant sentences per resolution, cell, source and language, for the map's filters.
-* `reduced.npy`: each sampled sentence's vector on the sample's first principal axes, for any filter's PCA.
+* `breakdown.parquet` and `breakdown.npy`: relevant sentences per resolution, cell, source and language, and
+  the mean of their vectors on the sample's first principal axes, for the map's filters and their PCA.
 * `places.parquet` and `places.npy`: colours and vectors that show which places read alike.
 * `manifest.json`: the corpus revision, and the model and instruction used for queries.
 

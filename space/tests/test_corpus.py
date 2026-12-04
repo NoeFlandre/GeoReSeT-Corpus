@@ -1,4 +1,5 @@
 import numpy as np
+import polars as pl
 import pytest
 from conftest import COARSE, LYON, PARIS, cell, cell_at, vector
 
@@ -106,13 +107,20 @@ def _pca(corpus, sources=(), languages=(), resolution=None) -> dict:
     return {row[0]: row[2] for row in corpus.layers(sources, languages, resolution)}
 
 
-def test_the_pca_follows_any_filter_at_every_resolution(corpus, monkeypatch):
-    monkeypatch.setattr(corpus_module, "PLACE_MIN", 1)
-    # Paris's website sentence and Lyon's sit at opposite ends of the first axis: red and black.
+def test_the_pca_follows_any_filter_at_every_resolution(corpus):
+    # Paris's website texts and Lyon's sit at opposite ends of the first axis: red and black.
     assert _pca(corpus, ["website"]) == {cell(PARIS): "#ff0000", cell(LYON): "#000000"}
     assert _pca(corpus, [], ["fra_Latn"]) == {cell(PARIS): "#ff0000", cell(LYON): "#000000"}
     coarse = _pca(corpus, ["website", "osm_description"], ["fra_Latn"], COARSE)
     assert coarse == {cell_at(PARIS, COARSE): "#ff0000", cell_at(LYON, COARSE): "#000000"}
+
+
+def test_a_filter_s_place_pools_its_sources_and_languages_by_their_texts():
+    rows = pl.DataFrame({"at": [0, 1, 2], "cell": ["p", "p", "l"], "embedded": [6, 2, 5]})
+    reduced = np.array([[1, 0], [0, 1], [-1, 0]], np.float16)
+    cells, means = corpus_module.pooled(rows, reduced)
+    assert cells == ["l", "p"]
+    np.testing.assert_allclose(means, [[-1, 0], [0.75, 0.25]])
 
 
 def test_no_filter_or_every_source_shows_the_pca_of_every_relevant_text(corpus):
@@ -121,10 +129,10 @@ def test_no_filter_or_every_source_shows_the_pca_of_every_relevant_text(corpus):
     assert _pca(corpus, list(corpus_module.SOURCES)) == everything
 
 
-def test_a_filter_with_fewer_than_two_places_of_enough_sentences_has_no_pca(corpus, monkeypatch):
-    assert set(_pca(corpus, ["website"]).values()) == {None}  # one sampled sentence each, PLACE_MIN is 5
-    monkeypatch.setattr(corpus_module, "PLACE_MIN", 1)
+def test_a_filter_with_fewer_than_two_places_of_enough_texts_has_no_pca(corpus, monkeypatch):
     assert _pca(corpus, ["wikipedia"]) == {cell(PARIS): None}  # one place: no axis to colour along
+    monkeypatch.setattr(corpus_module, "PLACE_MIN", 6)
+    assert set(_pca(corpus, ["website"]).values()) == {None}  # Lyon has 5 texts with a vector
 
 
 def test_layers_at_a_coarser_resolution_count_its_own_cells(corpus):

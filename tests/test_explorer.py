@@ -166,7 +166,11 @@ def test_build_writes_the_space_data_and_its_manifest(release, tmp_path):
     assert manifest["resolution"] == explorer.RESOLUTION
     assert manifest["places"] == pl.read_parquet(out / "places.parquet").height == 0  # no cell has PLACE_MIN
     assert np.load(out / "places.npy").shape[1] == explorer.PLACE_DIMS
-    assert np.load(out / "reduced.npy").shape == (6, explorer.REDUCED_DIMS)
+    breakdown = pl.read_parquet(out / "breakdown.parquet")
+    assert np.load(out / "breakdown.npy").shape == (breakdown.height, explorer.REDUCED_DIMS)
+    own = breakdown.filter(pl.col("resolution") == explorer.RESOLUTION)
+    # Every relevant text with a vector, once per place, source and language: a5 repeats a1, c3 has none.
+    assert own["embedded"].sum() == 7 and own["relevant"].sum() == 9
     assert not (out / "scoped_places.parquet").exists()
 
 
@@ -225,17 +229,16 @@ def test_publish_uploads_the_data_then_the_app_and_drops_the_old_data(tmp_path, 
     assert "sample of 7 relevant" in (data / "README.md").read_text()
 
 
-def test_reduced_vectors_keep_each_sampled_sentence_s_text_vector_on_the_sample_s_main_axes(release):
+def test_principal_axes_keep_the_sample_s_text_vectors_on_its_main_axes(release):
     sample = explorer.sample(explorer.relevant(release), release / "embeddings", target=10)
     ids, vectors = explorer.vectors(sample, release)
-    reduced = explorer.reduced(sample, ids, vectors)
-    assert reduced.dtype == np.float16 and reduced.shape == (sample.height, explorer.REDUCED_DIMS)
     text = vectors[ids % 2 == explorer.TEXT]
+    centre, axes = explorer.principal_axes(text)
+    assert axes.shape == (DIM, explorer.REDUCED_DIMS)
     centred = text - text.mean(axis=0)
-    rows = reduced[ids[ids % 2 == explorer.TEXT] // 2].astype(np.float32)
+    rows = (text - centre) @ axes
     # The sample has fewer texts than dimensions: its axes keep every distance between them.
-    gram = centred @ centred.T
-    assert np.allclose(rows @ rows.T, gram, atol=1e-2)
+    assert np.allclose(rows @ rows.T, centred @ centred.T, atol=1e-4)
 
 
 def test_publish_app_still_uploads_when_the_space_never_had_data(tmp_path, monkeypatch):
@@ -271,46 +274,100 @@ def _shard(folder: Path, name: str, rows: list[tuple[str, np.ndarray]]) -> None:
     pq.write_table(table, folder / name)
 
 
-def test_full_means_average_every_text_of_each_place_across_shards(tmp_path):
-    e = np.eye(8, dtype=np.float32)
-    places = [(f"p{i}", *PARIS) for i in range(5)] + [(f"l{i}", *LYON) for i in range(5)]
-    texts = pl.DataFrame(
-        {
-            "text_sha256": [t[0] for t in places],
-            "lat": [t[1] for t in places],
-            "lon": [t[2] for t in places],
-        }
+IDENTITY = (np.zeros(8, np.float32), np.eye(8, explorer.REDUCED_DIMS, dtype=np.float32))  # no projection
+
+
+def _texts(rows: list[tuple]) -> pl.DataFrame:
+    """Texts as ``texts_of`` gives them: key, place, source, language, and whether the text counts there."""
+    return pl.DataFrame(
+        rows, schema=["text_sha256", "lat", "lon", "source", "language", "first"], orient="row"
     )
+
+
+def _paris(key: str, source: str = "website", language: str = "fra_Latn", first: bool = True) -> tuple:
+    return (key, *PARIS, source, language, first)
+
+
+def _lyon(key: str) -> tuple:
+    return (key, *LYON, "website", "fra_Latn", True)
+
+
+def test_texts_count_once_unfiltered_and_in_every_place_source_and_language_they_are_written_in():
+    rows = pl.LazyFrame(
+        [
+            ("x1", "h", *PARIS, "website", "fra_Latn"),
+            ("x2", "h", *PARIS, "website", "fra_Latn"),  # the same text again, at the same place
+            ("x0", "h", *LYON, "wikipedia", "eng_Latn"),  # and elsewhere, with the smallest id
+        ],
+        schema=["id", "text_sha256", "lat", "lon", "source", "language"],
+        orient="row",
+    )
+    texts = explorer.texts_of(rows).sort("source")
+    assert texts.rows() == [
+        ("h", *PARIS, "website", "fra_Latn", False),
+        ("h", *LYON, "wikipedia", "eng_Latn", True),
+    ]
+
+
+def test_place_means_average_every_text_of_each_place_across_shards(tmp_path):
+    e = np.eye(8, dtype=np.float32)
+    texts = _texts([_paris(f"p{i}") for i in range(5)] + [_lyon(f"l{i}") for i in range(5)])
     emb = tmp_path / "embeddings"
     _shard(emb, "train-00000.parquet", [("p0", e[0]), ("p1", e[1]), ("p2", e[2]), ("l0", e[5]), ("l1", e[5])])
     _shard(emb, "train-00001.parquet", [("p3", e[3]), ("p4", e[4]), ("l2", e[6]), ("l3", e[7]), ("l4", e[0])])
-    cells, means = explorer.full_means(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
+    means = explorer.place_means(texts, emb, IDENTITY, (explorer.RESOLUTION,))
+    cells, vectors = means.places[explorer.RESOLUTION]
     assert sorted(cells) == sorted([_cell(PARIS), _cell(LYON)])
-    paris = means[cells.index(_cell(PARIS))]
+    paris = vectors[cells.index(_cell(PARIS))]
     assert np.allclose(paris, e[:5].mean(axis=0), atol=1e-3)  # five texts, averaged over both shards
-    colours, alike = explorer.full_places(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
+    colours, alike = explorer.full_places(means.places)[explorer.RESOLUTION]
     assert sorted(colours["cell"]) == sorted(cells) and alike.shape[0] == 2  # two places: one axis
+
+
+def test_place_means_also_average_each_place_source_and_language_on_the_main_axes(tmp_path):
+    e = np.eye(8, dtype=np.float32)
+    texts = _texts(
+        [_paris("p0"), _paris("p1")]
+        + [_paris(f"p{i}", "wikipedia", "eng_Latn") for i in (2, 3, 4)]
+        + [_paris("p0", "wikipedia", "eng_Latn", first=False)]  # p0 again, in Wikipedia
+    )
+    emb = tmp_path / "embeddings"
+    _shard(emb, "train-00000.parquet", [(f"p{i}", e[i]) for i in range(5)])
+    centre = np.full(8, 0.5, np.float32)
+    means = explorer.place_means(texts, emb, (centre, IDENTITY[1]), (explorer.RESOLUTION,))
+    _, places = means.places[explorer.RESOLUTION]
+    assert np.allclose(places[0], e[:5].mean(axis=0), atol=1e-3)  # p0 counts once in the place
+    groups = means.groups.with_row_index("at").sort("source")
+    assert groups.select("resolution", "cell", "source", "language", "embedded").rows() == [
+        (explorer.RESOLUTION, _cell(PARIS), "website", "fra_Latn", 2),
+        (explorer.RESOLUTION, _cell(PARIS), "wikipedia", "eng_Latn", 4),
+    ]
+    reduced = means.reduced[groups["at"].to_numpy()].astype(np.float32)
+    assert means.reduced.dtype == np.float16
+    assert np.allclose(reduced[0, :8], e[[0, 1]].mean(axis=0) - centre, atol=1e-3)
+    assert np.allclose(reduced[1, :8], e[[0, 2, 3, 4]].mean(axis=0) - centre, atol=1e-3)
 
 
 def test_one_place_has_no_pca_and_an_unmatched_shard_is_skipped(tmp_path):
     e = np.eye(8, dtype=np.float32)
-    texts = pl.DataFrame(
-        {"text_sha256": [f"p{i}" for i in range(5)], "lat": [PARIS[0]] * 5, "lon": [PARIS[1]] * 5}
-    )
+    texts = _texts([_paris(f"p{i}") for i in range(5)])
     emb = tmp_path / "embeddings"
     _shard(emb, "train-00000.parquet", [(f"p{i}", e[i]) for i in range(5)])
     _shard(emb, "train-00001.parquet", [("unknown", e[0])])  # no relevant text has this key
-    colours, alike = explorer.full_places(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
+    places = explorer.place_means(texts, emb, IDENTITY, (explorer.RESOLUTION,)).places
+    colours, alike = explorer.full_places(places)[explorer.RESOLUTION]
     assert colours.height == 0 and alike.shape == (0, explorer.PLACE_DIMS)
 
 
 def test_places_with_too_few_texts_are_left_out(tmp_path):
     e = np.eye(8, dtype=np.float32)
-    texts = pl.DataFrame({"text_sha256": ["a", "b"], "lat": [PARIS[0]] * 2, "lon": [PARIS[1]] * 2})
+    texts = _texts([_paris("a"), _paris("b")])
     emb = tmp_path / "embeddings"
     _shard(emb, "train-00000.parquet", [("a", e[0]), ("b", e[1])])
-    cells, means = explorer.full_means(texts, emb, (explorer.RESOLUTION,))[explorer.RESOLUTION]
-    assert cells == [] and means.shape == (0, 0)
+    means = explorer.place_means(texts, emb, IDENTITY, (explorer.RESOLUTION,))
+    cells, vectors = means.places[explorer.RESOLUTION]
+    assert cells == [] and vectors.shape == (0, 0)
+    assert means.groups["embedded"].to_list() == [2]  # a filter's places pool their groups: none is dropped
 
 
 def test_each_resolution_column_holds_cells_of_that_resolution():
@@ -332,7 +389,7 @@ def test_the_data_card_names_every_file_the_build_writes():
         *(f"{f}.parquet" for f in files),
         "index.faiss",
         "places.npy",
-        "reduced.npy",
+        "breakdown.npy",
         "manifest.json",
     ):
         assert f"`{name}`" in card

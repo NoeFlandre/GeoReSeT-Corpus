@@ -104,9 +104,10 @@ def data(tmp_path: Path) -> Path:
             "at": pl.UInt32,
         },
     ).write_parquet(tmp_path / "places.parquet")
-    # Each sentence's text vector on the sample's main axes: a1 and b1 at opposite ends of the first.
-    reduced = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0]]
-    np.save(tmp_path / "reduced.npy", np.array(reduced, np.float16))
+    # The mean text vector of each breakdown row on the main axes: Paris's and Lyon's websites at opposite
+    # ends of the first, so a filter keeping them colours one red and the other black.
+    reduced = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [-1, 0, 0]] * 2
+    np.save(tmp_path / "breakdown.npy", np.array(reduced, np.float16))
     coarse = {PARIS: cell_at(PARIS, COARSE), LYON: cell_at(LYON, COARSE)}
     pl.DataFrame(
         {
@@ -133,6 +134,7 @@ def data(tmp_path: Path) -> Path:
                 "fra_Latn",
             ],
             "relevant": [70, 10, 40, 40, 70, 10, 40, 40],
+            "embedded": [6, 2, 4, 5, 6, 2, 4, 5],  # those with a vector
         }
     ).write_parquet(tmp_path / "breakdown.parquet")
     np.save(tmp_path / "places.npy", np.array([[1, 0], [0.6, 0.8], [1, 0], [0.6, 0.8]], np.float16))

@@ -18,7 +18,7 @@ import polars as pl
 CANDIDATES = 2_000  # vectors fetched per search, before merging and filtering
 MIN_CELL_SENTENCES = 5  # cells with fewer relevant sentences are left off the map: too sparse to read
 NPROBE = 48  # inverted lists visited per search
-PLACE_MIN = 5  # sampled sentences a place needs for a colour in the PCA of a filter
+PLACE_MIN = 5  # texts with a vector a place needs for a colour in the PCA of a filter
 SOURCES = ("website", "osm_description", "wikipedia", "wikivoyage")
 
 
@@ -31,6 +31,19 @@ def _filter(
     if languages:
         frame = frame.filter(pl.col("language").is_in(list(languages)))
     return frame
+
+
+def pooled(rows: pl.DataFrame, reduced: np.ndarray) -> tuple[list[str], np.ndarray]:
+    """The mean vector of each ``cell`` of ``rows``, sorted by cell.
+
+    It pools the cell's rows' means (``reduced[at]``), weighted by their texts with a vector (``embedded``).
+    """
+    rows = rows.sort("cell", "at")
+    groups = rows.group_by("cell", maintain_order=True).agg(n=pl.len(), texts=pl.col("embedded").sum())
+    weights = rows["embedded"].to_numpy().astype(np.float32)[:, None]
+    starts = np.concatenate([[0], np.cumsum(groups["n"].to_numpy())[:-1]]).astype(np.int64)
+    sums = np.add.reduceat(reduced[rows["at"].to_numpy()].astype(np.float32) * weights, starts, axis=0)
+    return groups["cell"].to_list(), sums / groups["texts"].to_numpy()[:, None]
 
 
 def pca_colours(means: np.ndarray) -> list[str]:
@@ -64,11 +77,11 @@ class Corpus:
         self.areas: dict[str, str] = self.manifest["areas"]  # the mean area of a cell, km², per resolution
         self.places = pl.read_parquet(folder / "places.parquet")  # per resolution: colour and vector row
         self.alike = np.load(folder / "places.npy").astype(np.float32)  # each place's vector, by its ``at``
-        self.breakdown = pl.read_parquet(folder / "breakdown.parquet")
-        self.reduced = np.load(folder / "reduced.npy")  # each sampled sentence's vector on the main axes
+        self.breakdown = pl.read_parquet(folder / "breakdown.parquet").with_row_index("at")
+        self.reduced = np.load(folder / "breakdown.npy")  # each breakdown row's mean vector on the main axes
         hexes = [f"#{r:02x}{g:02x}{b:02x}" for r, g, b in self.places.select("r", "g", "b").iter_rows()]
         self.everything = self.places.select("resolution", "cell", pca=pl.Series(hexes, dtype=pl.String))
-        self._filtered_pca = functools.lru_cache(maxsize=64)(self._sample_pca)
+        self._filtered_pca = functools.lru_cache(maxsize=64)(self._pooled_pca)
 
     def pca(
         self, sources: Sequence[str] = (), languages: Sequence[str] = (), resolution: int | None = None
@@ -76,29 +89,24 @@ class Corpus:
         """The PCA colour (``pca``) of each ``cell`` at ``resolution`` for the sentences the filters keep.
 
         With no filter (or every source) it is the PCA of every relevant text; otherwise, of the places with
-        ``PLACE_MIN`` sampled sentences the filters keep."""
+        ``PLACE_MIN`` texts the filters keep, from all their texts."""
         resolution = self.resolution if resolution is None else resolution
         sources = () if set(sources) == set(SOURCES) else tuple(sorted(sources))
         if not sources and not languages:
             return self.everything.filter(pl.col("resolution") == resolution).select("cell", "pca")
         return self._filtered_pca(sources, tuple(sorted(languages)), resolution)
 
-    def _sample_pca(
+    def _pooled_pca(
         self, sources: tuple[str, ...], languages: tuple[str, ...], resolution: int
     ) -> pl.DataFrame:
-        """The PCA of the mean reduced vector of each place with ``PLACE_MIN`` sampled sentences the filters
-        keep; no colour without two such places."""
-        column = self.column(resolution)
-        kept = _filter(self.sentences, sources, languages).select("row", cell=column).sort("cell", "row")
-        groups = kept.group_by("cell", maintain_order=True).agg(n=pl.len())
-        counts = groups["n"].to_numpy()
-        enough = counts >= PLACE_MIN
-        if enough.sum() < 2:
+        """The PCA of the mean vector of each place with ``PLACE_MIN`` texts with a vector the filters keep;
+        no colour without two such places."""
+        rows = _filter(self.breakdown.filter(pl.col("resolution") == resolution), sources, languages)
+        enough = rows.filter((pl.col("embedded").sum().over("cell") >= PLACE_MIN) & (pl.col("embedded") > 0))
+        if enough["cell"].n_unique() < 2:
             return pl.DataFrame(schema={"cell": pl.String, "pca": pl.String})
-        starts = np.concatenate([[0], np.cumsum(counts)[:-1]]).astype(np.int64)
-        sums = np.add.reduceat(self.reduced[kept["row"].to_numpy()].astype(np.float32), starts, axis=0)
-        means = sums[enough] / counts[enough, None]
-        return pl.DataFrame({"cell": groups["cell"].filter(pl.Series(enough)), "pca": pca_colours(means)})
+        cells, means = pooled(enough, self.reduced)
+        return pl.DataFrame({"cell": cells, "pca": pca_colours(means)})
 
     def layers(
         self, sources: Sequence[str] = (), languages: Sequence[str] = (), resolution: int | None = None
