@@ -470,3 +470,18 @@ def test_plain_card_with_pca_matches_snapshot():
 def test_vectors_are_described_by_their_key():
     assert "keyed by `text_sha256`, the SHA-256 (hex) of `text`" in card.key_text("text_sha256")
     assert card.key_text("id") == "with their `id`; join on `id` for the rest"
+
+
+def test_headline_counts_languages_by_iso_code_and_names_the_script_codes():
+    partitions = [
+        ("wikipedia", "srp_Cyrl"),
+        ("wikipedia", "srp_Latn"),
+        ("website", "fra_Latn"),
+        ("website", "und_Zzzz"),
+    ]
+    text = card.render(replace(_context(), partitions=partitions))
+    assert "10 sentences in 2 languages (3 language-script codes), tied to" in text
+
+
+def test_headline_names_no_script_codes_when_each_language_has_one():
+    assert "10 sentences in 1 languages, tied to" in card.render(_context())
