@@ -114,6 +114,14 @@ def size_category(n: int) -> str:
     return next((label for bound, label in _SIZES if n < bound), "1B<n<10B")
 
 
+def _language_count(languages: list[str]) -> str:
+    """How many languages ``languages`` hold, with their language-script codes when these are more."""
+    isos = iso_codes(languages)
+    codes = [lang for lang in languages if lang != UNDETERMINED]
+    extra = f" ({fmt(len(codes))} language-script codes)" if len(codes) > len(isos) else ""
+    return f"{fmt(len(isos))} languages{extra}"
+
+
 def iso_codes(languages: list[str]) -> list[str]:
     """The distinct ISO codes of ``languages``, without the undetermined one, sorted."""
     return sorted({lang.split("_")[0] for lang in languages if lang != UNDETERMINED})
@@ -501,7 +509,7 @@ def render(ctx: Context) -> str:
         polygons_files=_files_cell(f"{POLYGONS_DIR}/train-*.parquet"),
         sentences=fmt(total["sentences"]),
         polygons=fmt(ctx.polygons),
-        languages=fmt(len(languages)),
+        languages=_language_count(languages),
         regions=fmt(total["regions"]),
         example_language="fra_Latn" if "fra_Latn" in languages else languages[0],
         by_source=table(
