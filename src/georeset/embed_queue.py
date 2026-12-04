@@ -25,21 +25,27 @@ Encode = Callable[[list[str]], np.ndarray]
 
 @dataclass(frozen=True)
 class Queue:
+    """A folder-based work queue: items to do, claims in progress, results in the outbox."""
+
     root: Path
 
     @property
     def items(self) -> Path:
+        """Work items not claimed yet."""
         return self.root / "items"
 
     @property
     def claims(self) -> Path:
+        """Work items claimed by a job, one folder per job."""
         return self.root / "claims"
 
     @property
     def outbox(self) -> Path:
+        """Results waiting to be committed to the Hub."""
         return self.root / "outbox"
 
     def ensure(self) -> None:
+        """Create the queue's folders if they are missing."""
         for folder in (self.items, self.claims, self.outbox):
             folder.mkdir(parents=True, exist_ok=True)
 
@@ -77,6 +83,7 @@ class Queue:
         return moved
 
     def committable(self, limit: int) -> list[Path]:
+        """Up to ``limit`` results of the outbox, in path order."""
         return sorted(self.outbox.rglob("*.parquet"))[:limit]
 
     def hub_path(self, file: Path) -> str:

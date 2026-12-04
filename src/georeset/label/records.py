@@ -9,6 +9,8 @@ RULE_NO_LETTERS = "rule:no_letters"
 
 @dataclass(frozen=True, slots=True)
 class Generation:
+    """One model answer for one text, with its token counts and finish reason."""
+
     text_sha256: str
     raw_output: str
     prompt_tokens: int

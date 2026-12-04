@@ -25,6 +25,7 @@ MODEL_DIR = "model"
 
 
 def planned(bucket: Bucket) -> set[str]:
+    """The units already planned in the bucket."""
     return {Path(p).stem for p in bucket.files("plan/")}
 
 
@@ -86,6 +87,7 @@ def fetch_model(bucket: Bucket, scratch: Path) -> Path:
 
 
 def translate(scratch: Path, offset: int, budget_s: float) -> int:  # pragma: no cover (GPU job)
+    """Translate work shards on the GPU until none is left or ``budget_s`` runs out; return how many."""
     bucket = Bucket()
     engine = models.Nllb(fetch_model(bucket, scratch))
     lid = models.GlotLid()

@@ -17,6 +17,8 @@ TABLES = ("polygons", "links", "sentences")
 
 @dataclass(frozen=True)
 class Task:
+    """One region of one source to stage, at a fixed revision of its repository."""
+
     source: Source
     stem: str
     rev: str
@@ -24,6 +26,7 @@ class Task:
 
 
 def stage_dir(work: Path, source: str, stem: str) -> Path:
+    """The folder holding the staged tables of one region of one source."""
     return work / "stage" / source / stem
 
 
@@ -54,6 +57,7 @@ def run_task(task: Task, work: Path, transforms: threading.Semaphore) -> Path:
 
 
 def tasks(sources: Iterable[Source], stems: Iterable[str]) -> list[Task]:
+    """One task per source and region, pinned to each source's current revision."""
     out = []
     for source in sources:
         rev = hub.revision(source.repo)
@@ -70,6 +74,7 @@ def record_revisions(todo: list[Task], work: Path) -> None:
 
 
 def stage(todo: list[Task], work: Path, downloads: int, transforms: int) -> list[Path]:
+    """Stage every task and return their folders; at most ``transforms`` transforms run at once."""
     record_revisions(todo, work)
     limit = threading.Semaphore(transforms)
     with ThreadPoolExecutor(downloads) as pool:  # pragma: no mutate (speed/size only)

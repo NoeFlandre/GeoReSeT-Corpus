@@ -31,7 +31,9 @@ def _table(df: pl.DataFrame, geometry: str | None) -> pa.Table:
 class _Shards:
     """Fills ``count`` shards of ``size`` rows in order, opening each file on demand."""
 
-    def __init__(self, folder: Path, count: int, size: int, row_group_size: int, geometry: str | None):
+    def __init__(
+        self, folder: Path, count: int, size: int, row_group_size: int, geometry: str | None
+    ) -> None:
         self.folder, self.count, self.size = folder, count, size
         self.row_group_size, self.geometry = row_group_size, geometry
         self.index, self.filled, self.writer = 0, 0, None

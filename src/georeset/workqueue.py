@@ -47,8 +47,11 @@ def drain[T](
     budget_s: float,
     clock: Callable[[], float] = time.time,
 ) -> int:
-    """``process(item, start time)`` each item ``take`` gives, while one as long as the longest so far still
-    fits in ``budget_s``; stops when ``take`` gives None. Returns how many were processed."""
+    """Run ``process(item, start time)`` on each item ``take`` gives, within ``budget_s``.
+
+    Starts an item only while one as long as the longest so far still fits in the budget; stops when ``take``
+    gives None. Returns how many were processed.
+    """
     start, longest, done = clock(), 0.0, 0
     while clock() - start + longest < budget_s:
         item = take()
@@ -78,6 +81,8 @@ def pending(bucket: Bucket, key: str, memory_gb: int, fp16_ok: bool = True) -> s
 
 @dataclass
 class Worker:
+    """Claims work shards from the bucket, transforms them and uploads the results."""
+
     bucket: Bucket
     transform: Callable[[pl.DataFrame], pl.DataFrame | pa.Table]  # a work shard -> its result
     scratch: Path
@@ -86,6 +91,7 @@ class Worker:
     clock: Callable[[], float] = time.time
 
     def next_shard(self) -> str | None:
+        """A shard neither claimed nor done, or None."""
         claimed = claims(self.bucket.files("claims/"), self.clock())
         done = {shard_name(p.replace("results/", "work/", 1)) for p in self.bucket.files("results/")}
         return choose(self.bucket.files("work/"), claimed | done, self.offset)
@@ -95,6 +101,7 @@ class Worker:
         return drain(self.next_shard, self.process, self.budget_s, self.clock)
 
     def process(self, shard: str, began: float) -> None:
+        """Claim ``shard``, transform it and upload its result."""
         started = int(began)
         claim = f"claims/{shard}.{started}"
         self.bucket.put([(b"", claim)])

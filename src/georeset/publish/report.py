@@ -25,6 +25,7 @@ HERO = files("georeset.publish").joinpath("assets/hero.png")
 
 
 def partitions(out: Path) -> list[tuple[str, str]]:
+    """The ``(source, language)`` folders of the release's data, sorted."""
     return sorted((d.parent.name, d.name) for d in out.glob("data/*/*"))
 
 
@@ -101,6 +102,7 @@ def english_context(out: Path) -> card.English | None:
 
 
 def build_card(layout: Layout, repo_id: str) -> Path:
+    """Draw the figures, compute the statistics and write the dataset card; return its path."""
     data = attach.corpus(layout.out)
     draw_maps(data, layout.out)
     figures.language_bars(stats.top_languages(data, TOP_LANGUAGES), layout.out / "assets" / "languages.png")

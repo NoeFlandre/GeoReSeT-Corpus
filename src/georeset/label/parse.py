@@ -23,18 +23,24 @@ _FOREIGN = re.compile(
 
 
 class Decision(StrEnum):
+    """The label read from an answer, or ``failed`` when none can be read."""
+
     YES = "yes"
     NO = "no"
     FAILED = "failed"
 
 
 class ParseMode(StrEnum):
+    """Where in the answer the label was found."""
+
     EXACT = "exact"
     LEADING = "leading"
     LAST = "last"
 
 
 class Failure(StrEnum):
+    """Why no label could be read from an answer."""
+
     INPUT_TOO_LONG = "input_too_long"
     TRUNCATED = "truncated"
     UNCLOSED_THINK = "unclosed_think"
@@ -46,6 +52,8 @@ class Failure(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Verdict:
+    """A parsed answer: its decision, and how it was found or why it failed."""
+
     decision: Decision
     mode: ParseMode | None = None
     failure: Failure | None = None

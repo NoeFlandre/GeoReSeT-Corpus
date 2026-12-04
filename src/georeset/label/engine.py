@@ -64,6 +64,8 @@ def context_length_overflow(message: str) -> tuple[int, int, int | None] | None:
 
 
 class SGLangEngine:
+    """An SGLang engine on the local GPUs, generating with fixed sampling parameters."""
+
     def __init__(self, engine_kwargs: Mapping[str, Any], sampling: Mapping[str, Any]) -> None:
         import sglang  # ty: ignore[unresolved-import]  # the `label` extra, GPU jobs only
 
@@ -71,6 +73,7 @@ class SGLangEngine:
         self._sampling = dict(sampling)
 
     async def generate(self, input_ids: list[int]) -> dict:
+        """Generate from token ids; a context-length overflow becomes a failed generation, not an error."""
         try:
             return await self._engine.async_generate(input_ids=input_ids, sampling_params=self._sampling)
         except ValueError as exc:
@@ -80,6 +83,7 @@ class SGLangEngine:
             raise ContextLengthExceededError(*overflow) from exc
 
     def shutdown(self) -> None:
+        """Stop the engine and wait, up to a timeout, for its worker processes."""
         self._engine.shutdown()
         deadline = time.monotonic() + SHUTDOWN_TIMEOUT
         for child in multiprocessing.active_children():

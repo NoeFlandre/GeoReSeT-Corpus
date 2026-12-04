@@ -102,10 +102,12 @@ def vectors_table(work: pl.DataFrame, vectors: np.ndarray) -> pa.Table:
 
 
 def embed_shard(encode: Encode, work: pl.DataFrame) -> pa.Table:
+    """Embed the ``text`` column of a work shard into a vectors table."""
     return vectors_table(work, encode(work["text"].to_list()))
 
 
 def encoder(dtype: str, model_path: str = themes.MODEL) -> Encode:
+    """A sentence encoder on the GPU, in ``dtype``, truncating at the model's token limit."""
     from sentence_transformers import SentenceTransformer  # ty: ignore[unresolved-import]
 
     model = SentenceTransformer(model_path, device="cuda", model_kwargs={"dtype": dtype})
@@ -120,6 +122,7 @@ def encoder(dtype: str, model_path: str = themes.MODEL) -> Encode:
 
 
 def work(scratch: Path, offset: int, budget_s: float) -> int:
+    """Embed work shards until the queue is empty or ``budget_s`` runs out; return the shards done."""
     encode = encoder(torch_dtype(os.environ.get("DTYPE")))
     return workqueue.Worker(Bucket(BUCKET), partial(embed_shard, encode), scratch, offset, budget_s).run()
 

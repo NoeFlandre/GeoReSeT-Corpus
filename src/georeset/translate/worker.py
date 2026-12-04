@@ -24,11 +24,15 @@ MAX_OUTPUT_TOKENS = 1020
 
 @dataclass(frozen=True)
 class Output:
+    """One translation and the tokens generated for it."""
+
     text: str
     tokens: int  # generated tokens, the target language token included
 
 
 class Engine(Protocol):
+    """A translation model."""
+
     def count(self, texts: Sequence[str], language: str) -> list[int]:
         """Source tokens of each text, without the special tokens."""
         ...

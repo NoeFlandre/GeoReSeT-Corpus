@@ -44,8 +44,11 @@ def originals(data: pl.LazyFrame) -> pl.DataFrame:
 
 
 def translations(data: pl.LazyFrame) -> pl.DataFrame:
-    """The relevant sentences' passing translations, one row per distinct ``text_en``: the SHA-256 of
-    ``text_en`` as ``id``, and its place (a text flagged on some rows keeps the place of an unflagged one)."""
+    """The relevant sentences' passing translations, one row per distinct ``text_en``.
+
+    Each row has the SHA-256 of ``text_en`` as ``id``, and its place (a text flagged on some rows keeps the
+    place of an unflagged one).
+    """
     rows = data.filter(pl.col("landuse") & (pl.col("translation") == "nllb") & ~flagged())
     rows = rows.select("id", "text_en", "lat", "lon").sort("id")
     first = rows.unique("text_en", keep="first", maintain_order=True).collect(engine="streaming")
@@ -90,6 +93,7 @@ def sentence_shards(data: pl.LazyFrame, vectors: Path, scratch: Path) -> tuple[l
 
 
 def compute(scratch: Path, work: Path, bucket: Bucket) -> None:  # pragma: no cover (Grid'5000 CPU job)
+    """Compute the PCA of the release's embeddings and upload it to the bucket."""
     bucket.create()
     rev = hub.revision_of(REPO, RELEASE)
     folder = scratch / "release"

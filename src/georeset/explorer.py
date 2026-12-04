@@ -30,6 +30,7 @@ import contextlib
 import json
 from collections.abc import Sequence
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import h3
 import numpy as np
@@ -38,6 +39,9 @@ import pyarrow.compute as pc
 import pyarrow.dataset as ds
 from huggingface_hub import HfApi, SpaceHardware
 from huggingface_hub.errors import EntryNotFoundError
+
+if TYPE_CHECKING:
+    import faiss
 
 from georeset.build.release import EXPLORER_SPACE
 from georeset.embed_queue import KEY_COLUMN
@@ -75,8 +79,10 @@ def relevant(release: Path) -> pl.LazyFrame:
 
 
 def _with_cells(rows: pl.DataFrame, resolution: int = RESOLUTION, column: str = "cell") -> pl.DataFrame:
-    """``rows``, in order, and the H3 cell of their location at ``resolution`` as a hex string in ``column``;
-    each distinct place is looked up once."""
+    """``rows``, in order, with the H3 cell of their location at ``resolution`` in ``column``.
+
+    The cell is a hex string; each distinct place is looked up once.
+    """
     places = rows.select("lat", "lon").unique()
     cells = [h3.latlng_to_cell(lat, lon, resolution) for lat, lon in places.iter_rows()]
     lookup = places.with_columns(pl.Series(column, cells, dtype=pl.String))
@@ -89,8 +95,11 @@ def cell_column(resolution: int) -> str:
 
 
 def with_resolutions(sentences: pl.DataFrame) -> pl.DataFrame:
-    """``sentences`` with a ``cell_r<resolution>`` column for each of ``RESOLUTIONS`` but the map's own, which
-    stays ``cell``: the cell each sentence is in, so a coarser cell can list its sentences."""
+    """``sentences`` with a ``cell_r<resolution>`` column for each of ``RESOLUTIONS``.
+
+    The map's own resolution stays ``cell``. Each column holds the cell the sentence is in, so a coarser cell
+    can list its sentences.
+    """
     for resolution in RESOLUTIONS:
         if resolution != RESOLUTION:
             sentences = _with_cells(sentences, resolution, cell_column(resolution))
@@ -170,7 +179,7 @@ def vectors(sentences: pl.DataFrame, release: Path) -> tuple[np.ndarray, np.ndar
     return np.concatenate([p[0] for p in parts]), np.concatenate([p[1] for p in parts])
 
 
-def index(vectors: np.ndarray, ids: np.ndarray, factory: str = FACTORY):
+def index(vectors: np.ndarray, ids: np.ndarray, factory: str = FACTORY) -> "faiss.Index":
     """A FAISS inner-product index of ``vectors`` under ``ids``, trained on up to ``TRAIN`` of them."""
     import faiss
 
@@ -181,15 +190,19 @@ def index(vectors: np.ndarray, ids: np.ndarray, factory: str = FACTORY):
     return built
 
 
-def read_index(path: Path):
+def read_index(path: Path) -> "faiss.Index":
+    """Load a FAISS index from ``path``."""
     import faiss
 
     return faiss.read_index(str(path))
 
 
 def reduced(sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray) -> np.ndarray:
-    """Each sampled sentence's text vector, centred and projected on the first ``REDUCED_DIMS`` principal axes
-    of the sample's text vectors (zero past the vectors' own dimension), as float16 rows of ``sentences``."""
+    """Each sampled sentence's text vector, reduced to ``REDUCED_DIMS`` dimensions.
+
+    The vectors are centred and projected on the first principal axes of the sample's text vectors (zero past
+    the vectors' own dimension), as float16 rows of ``sentences``.
+    """
     text = ids % 2 == TEXT
     vectors = matrix[text]
     centred = vectors - vectors.mean(axis=0)
@@ -201,8 +214,10 @@ def reduced(sentences: pl.DataFrame, ids: np.ndarray, matrix: np.ndarray) -> np.
 
 
 def _pca_places(cells: list[str], means: np.ndarray) -> tuple[pl.DataFrame, np.ndarray]:
-    """The PCA of each place's mean vector: its colour (``r``, ``g``, ``b``) and its ``PLACE_DIMS`` vector;
-    none without two places."""
+    """The PCA of each place's mean vector.
+
+    Gives its colour (``r``, ``g``, ``b``) and its ``PLACE_DIMS`` vector; none without two places.
+    """
     if len(cells) < 2:
         empty = pl.DataFrame(schema={"cell": pl.String, **dict.fromkeys("rgb", pl.UInt8)})
         return empty, np.zeros((0, PLACE_DIMS), np.float16)
@@ -221,8 +236,10 @@ def _pca_places(cells: list[str], means: np.ndarray) -> tuple[pl.DataFrame, np.n
 def full_means(
     texts: pl.DataFrame, embeddings: Path, resolutions: Sequence[int] = RESOLUTIONS
 ) -> dict[int, tuple[list[str], np.ndarray]]:
-    """The mean embedding of every relevant text in each cell, at each resolution, from all the embedded texts
-    (not the sample): ``{resolution: (cells, means)}`` for the cells with at least ``PLACE_MIN`` texts.
+    """The mean embedding of the relevant texts in each cell, at each resolution.
+
+    Computed from all the embedded texts, not the sample: ``{resolution: (cells, means)}`` for the cells with
+    at least ``PLACE_MIN`` texts.
 
     ``texts`` has one row per relevant text (``text_sha256``, ``lat``, ``lon``); ``embeddings`` holds the
     vectors, keyed by ``text_sha256``.
@@ -287,8 +304,10 @@ def full_places(
 
 
 def breakdown(rows: pl.LazyFrame) -> pl.DataFrame:
-    """Per resolution, cell, source and language: its relevant sentences, so the layers can follow the filters
-    and the map can show any of ``RESOLUTIONS``."""
+    """The relevant sentences per resolution, cell, source and language.
+
+    The layers follow the filters with them, and the map can show any of ``RESOLUTIONS``.
+    """
     spots = (
         rows.group_by("lat", "lon", "source", "language").agg(relevant=pl.len()).collect(engine="streaming")
     )

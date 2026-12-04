@@ -35,7 +35,7 @@ pipeline, the commands and the dataset layout.
 ## Development
 
 ```bash
-make check   # ruff format and lint, ty, pytest at 100% coverage, CRAP < 6
+make check   # ruff, vulture (dead code), pylint (duplicate code), ty, pytest at 100% coverage, CRAP < 6, docs
 make docs    # documentation site
 make hero    # the pipeline drawing at the top of the card (tools/hero, Node)
 ```

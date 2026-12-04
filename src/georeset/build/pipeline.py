@@ -27,19 +27,24 @@ POLYGON_ROW_GROUP = 50_000  # batch size, hence row group size, of the polygon s
 
 @dataclass(frozen=True)
 class Layout:
+    """Where a build works: scratch files under ``work``, the release under ``out``."""
+
     work: Path
     out: Path
 
     @property
     def stage(self) -> Path:
+        """Staged tables, one folder per source and region."""
         return self.work / "stage"
 
     @property
     def meta(self) -> Path:
+        """Tables shared by every shard, such as the polygons."""
         return self.work / "meta"
 
     @property
     def rows(self) -> Path:
+        """Sentence rows before they are cut into shards."""
         return self.work / "rows"
 
 
@@ -132,6 +137,7 @@ def shard_jobs(layout: Layout) -> list[tuple[Path, Path]]:
 
 
 def build_shards(layout: Layout, workers: int) -> None:
+    """Write every sentence shard, then the polygon tables, with ``workers`` threads."""
     run_parallel(
         [lambda r=r, o=o: _shard(r, o) for r, o in shard_jobs(layout)], workers
     )  # pragma: no mutate (speed/size only)
@@ -143,6 +149,7 @@ def build_shards(layout: Layout, workers: int) -> None:
 
 
 def run_parallel(jobs: Iterable[Callable[[], None]], workers: int) -> None:
+    """Run ``jobs`` on ``workers`` threads and re-raise the first error."""
     with ThreadPoolExecutor(workers) as pool:  # pragma: no mutate (speed/size only)
         for future in [pool.submit(job) for job in jobs]:
             future.result()

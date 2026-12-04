@@ -16,6 +16,7 @@ LINK_COLUMNS = ["osm_type", "osm_id", "document_id"]
 
 
 def files(stem: str) -> dict[str, str]:
+    """The files of one region in the Wikipedia and Wikivoyage dataset, by role."""
     paths = {
         "polygons": f"polygons/{stem}.parquet",
         "links": f"polygon_document_links/{stem}.parquet",
@@ -61,6 +62,7 @@ def _project_sentences(paths: dict[str, Path], project: str) -> pl.DataFrame:
 
 
 def transform(paths: dict[str, Path]) -> Staged:
+    """Stage one region of the Wikipedia and Wikivoyage dataset from its downloaded files."""
     links = pl.read_parquet(paths["links"], columns=LINK_COLUMNS)  # pragma: no mutate (speed)
     sentences = pl.concat(_project_sentences(paths, project) for project in PROJECTS)
     return Staged(

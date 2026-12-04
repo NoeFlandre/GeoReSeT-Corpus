@@ -29,6 +29,8 @@ GEOJSON_POLYGON_COLUMNS = ["osm_type", "osm_id", "name", "tags", "lat", "lon", "
 
 @dataclass(frozen=True)
 class Staged:
+    """The three tables a source is staged into: polygons, links and sentences."""
+
     polygons: pl.DataFrame
     links: pl.DataFrame
     sentences: pl.DataFrame
@@ -70,6 +72,20 @@ def finish_sentences(sentences: pl.DataFrame, scheme: Scheme) -> pl.DataFrame:
     )
 
 
+def labelled_rows(attached: pl.DataFrame, source: str, doc_key: str, url: str | pl.Expr) -> pl.DataFrame:
+    """The sentence columns of ``attach_text``'s output, for one source."""
+    return attached.select(
+        source=pl.lit(source),
+        doc_key=doc_key,
+        position="sentence_index",
+        text="text",
+        label="label",
+        failure_reason="failure_reason",
+        language="language",
+        url=url,
+    )
+
+
 def attach_text(labels: pl.DataFrame, docs: pl.DataFrame, keys: list[str]) -> pl.DataFrame:
     """Add ``text`` to labels keyed by ``keys`` + ``sentence_index``.
 
@@ -91,4 +107,5 @@ def attach_text(labels: pl.DataFrame, docs: pl.DataFrame, keys: list[str]) -> pl
 
 
 def osm_url(polygon_id: pl.Expr) -> pl.Expr:
+    """The OpenStreetMap page of each polygon."""
     return pl.concat_str(pl.lit("https://www.openstreetmap.org/"), polygon_id)

@@ -183,8 +183,10 @@ def embed_assemble(
     work: Work = Path("/tmp/georeset-work"),
     out: Out = Path("/tmp/georeset-out"),
 ) -> None:
-    """Add the vectors to the release as embeddings_en, check them, write the card, open a pull request
-    (CPU job)."""
+    """Add the vectors to the release as embeddings_en (CPU job).
+
+    Checks them, writes the card and opens a pull request.
+    """
     embedding.assemble(out, work, Bucket(embedding.BUCKET))
     _echo_card(work, out)
     typer.echo(embedding.propose(out))
@@ -263,8 +265,10 @@ def embed_missing_check(queue: QueueDir = Queued) -> None:
 
 @app.command("translation-drop-keys")
 def translation_drop_keys(queue: QueueDir = Queued) -> None:
-    """The English keys whose every translation is flagged; the queue's work items and targets without them
-    (CPU job, before the workers)."""
+    """Drop the English keys whose every translation is flagged (CPU job, before the workers).
+
+    Writes those keys, then the queue's work items and targets without them.
+    """
     q = Queue(queue)
     found = translation_drop.keys(q, embed_missing.HubRemote(embed_missing.BASE))
     pruned = translation_drop.prune(q, translation_drop.read_dropped(q))
@@ -301,8 +305,10 @@ def pca_compute(
     scratch: Scratch = Path("/tmp/georeset-pca"),
     work: Work = Path("/tmp/georeset-pca-work"),
 ) -> None:
-    """PCA of the multilingual and the English (original and translated) relevant sentences; the outputs
-    go to the bucket (CPU job)."""
+    """PCA of the relevant sentences, multilingual and English (CPU job).
+
+    English covers the original and the translated sentences; the outputs go to the bucket.
+    """
     pca.compute(scratch, work, Bucket(pca.BUCKET))
 
 

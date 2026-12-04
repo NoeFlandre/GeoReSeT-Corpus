@@ -1,7 +1,7 @@
 # Development
 
 ```bash
-make check    # ruff format + lint, ty, pytest with 100% branch coverage, CRAP < 6
+make check    # ruff, vulture, pylint duplicates, ty, pytest with 100% branch coverage, CRAP < 6, docs
 make mutate   # mutation testing with mutmut
 make docs     # this site
 ```

@@ -21,10 +21,13 @@ BUCKET = "NoeFlandre/georeset-translation"
 
 
 class Bucket:
-    def __init__(self, bucket_id: str = BUCKET, api: HfApi | None = None):
+    """The Hub bucket that holds the translation work, its claims and its results."""
+
+    def __init__(self, bucket_id: str = BUCKET, api: HfApi | None = None) -> None:
         self.id, self.api = bucket_id, api or HfApi()
 
     def create(self) -> None:
+        """Create the bucket, private, unless it exists."""
         self.api.create_bucket(self.id, private=True, exist_ok=True)
 
     def files(self, prefix: str) -> list[str]:
@@ -38,6 +41,7 @@ class Bucket:
         self.api.batch_bucket_files(self.id, add=pairs)
 
     def delete(self, paths: list[str]) -> None:
+        """Delete ``paths`` from the bucket."""
         if paths:
             self.api.batch_bucket_files(self.id, delete=paths)
 

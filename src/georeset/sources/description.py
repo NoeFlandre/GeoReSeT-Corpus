@@ -5,7 +5,7 @@ from pathlib import Path
 import polars as pl
 
 from georeset.normalize.osm import polygon_id, primary_tag, tags_list_to_json
-from georeset.sources.base import Source, Staged, attach_text, finish_sentences, osm_url
+from georeset.sources.base import Source, Staged, attach_text, finish_sentences, labelled_rows, osm_url
 
 BBOX = ["bbox_min_x", "bbox_min_y", "bbox_max_x", "bbox_max_y"]
 POLYGON_COLUMNS = ["osm_type", "osm_id", "name", "tags", "area_m2", "geometry", *BBOX]
@@ -21,6 +21,7 @@ LABEL_COLUMNS = [
 
 
 def files(stem: str) -> dict[str, str]:
+    """The files of one region in the description dataset, by role."""
     return {
         "polygons": f"data/{stem}.parquet",
         "texts": f"language-v1/data/{stem}.parquet",
@@ -45,19 +46,16 @@ def _sentences(texts: pl.DataFrame, labels: pl.DataFrame) -> pl.DataFrame:
     keys = ["description_identity", "tag_key"]
     labelled = labels.join(texts.select(*keys, "polygon_id"), on=keys)
     docs = texts.select(*keys, "sentences", full_text="original_text")
-    return attach_text(labelled, docs, keys).select(
-        source=pl.lit("osm_description"),
-        doc_key="description_identity",
-        position="sentence_index",
-        text="text",
-        label="label",
-        failure_reason="failure_reason",
-        language="language",
-        url=osm_url(pl.col("polygon_id")),
+    return labelled_rows(
+        attach_text(labelled, docs, keys),
+        "osm_description",
+        "description_identity",
+        osm_url(pl.col("polygon_id")),
     )
 
 
 def transform(paths: dict[str, Path]) -> Staged:
+    """Stage one region of the description dataset from its downloaded files."""
     texts = pl.read_parquet(paths["texts"], columns=TEXT_COLUMNS)  # pragma: no mutate (speed)
     texts = texts.with_columns(polygon_id=polygon_id(pl.col("osm_type"), pl.col("osm_id")))
     labels = pl.read_parquet(paths["labels"], columns=LABEL_COLUMNS)  # pragma: no mutate (speed)

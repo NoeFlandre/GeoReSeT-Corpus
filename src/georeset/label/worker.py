@@ -14,13 +14,19 @@ WINDOW = 64  # requests in flight at once (the engine's max_running_requests)
 
 @dataclass(frozen=True, slots=True)
 class Item:
+    """One text to label, with its prompt already tokenized."""
+
     key: str  # the text's sha256
     text: str
     input_ids: list[int]
 
 
 class AsyncEngine(Protocol):
-    async def generate(self, input_ids: list[int]) -> dict: ...
+    """An engine that generates one answer from prompt token ids."""
+
+    async def generate(self, input_ids: list[int]) -> dict:
+        """Generate one answer from prompt token ids."""
+        ...
 
 
 async def label(engine: AsyncEngine, items: Sequence[Item], window: int = WINDOW) -> list[Generation]:

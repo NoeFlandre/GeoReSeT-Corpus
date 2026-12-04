@@ -1,10 +1,16 @@
-.PHONY: check lint type test crap mutate docs run hero
+.PHONY: check lint dead-code duplicates type test crap mutate docs run hero
 
 check: lint type test crap docs  ## Everything CI runs
 
-lint:
+lint: dead-code duplicates
 	uv run ruff format --check .
 	uv run ruff check .
+
+dead-code:
+	uv run vulture
+
+duplicates:
+	uv run pylint --disable=all --enable=duplicate-code src tests tools
 
 type:
 	uv run ty check src tools

@@ -18,10 +18,12 @@ def revision_of(repo: str, ref: str) -> str:
 
 
 def list_files(repo: str, rev: str) -> frozenset[str]:
+    """Every file path of the dataset ``repo`` at ``rev``."""
     return frozenset(HfApi().list_repo_files(repo, repo_type="dataset", revision=rev))
 
 
 def download(repo: str, path: str, rev: str, dest: Path) -> Path:
+    """Download one file of ``repo`` at ``rev`` into ``dest`` and return its local path."""
     return Path(hf_hub_download(repo, path, repo_type="dataset", revision=rev, local_dir=dest))
 
 
