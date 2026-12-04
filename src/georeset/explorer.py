@@ -17,6 +17,8 @@
   their mean text vectors (one per cell, unit length): the first three components as a colour (``r``,
   ``g``, ``b``, each scaled between its 2nd and 98th percentile, as on the dataset card), and the first
   ``PLACE_DIMS`` as unit vectors (float16, row for row), to find places that read alike;
+* ``breakdown.parquet``: the relevant sentences per resolution, cell, source and language, so the map's layers
+  follow its filters;
 * ``reduced.npy``: each sampled sentence's text vector, centred and projected on the sample's first
   ``REDUCED_DIMS`` principal axes (float16, row for row with ``sentences.parquet``), so the Space computes
   the PCA of any filter's places (sources, languages) at any resolution;
@@ -388,6 +390,8 @@ reads, built from [GeoReSeT Corpus](https://huggingface.co/datasets/NoeFlandre/G
   source.
 * `sentences.parquet`: a sample of {sentences:,} relevant sentences, with their text and English translation.
 * `index.faiss`: vectors of those sentences, for search.
+* `breakdown.parquet`: relevant sentences per resolution, cell, source and language, for the map's filters.
+* `reduced.npy`: each sampled sentence's vector on the sample's first principal axes, for any filter's PCA.
 * `places.parquet` and `places.npy`: colours and vectors that show which places read alike.
 * `manifest.json`: the corpus revision, and the model and instruction used for queries.
 
