@@ -14,6 +14,8 @@ configs: [{"config_name": "all", "data_files": [{"split": "train", "path": "data
 
 **10 sentences in 1 languages, tied to 7 OpenStreetMap polygons in 2 regions, each labelled for land-use / land-cover relevance by two LLMs.**
 
+🗺️ **[Explore it on a map](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Corpus-Explorer)**: the GeoReSeT Corpus Explorer Space shows where the sentences are, lets you read them place by place, and finds the ones closest to a description of a landscape, in any language.
+
 Sentences come from the websites, `description` tags and Wikipedia / Wikivoyage articles linked to OpenStreetMap polygons. Every row is one sentence with a boolean `landuse` label, the language, and the location of the polygon it describes. Polygon shapes are in a separate `polygons` table.
 
 **The full dataset**, all sentences:

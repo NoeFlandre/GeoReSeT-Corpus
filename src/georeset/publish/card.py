@@ -11,6 +11,7 @@ from string import Template
 
 import polars as pl
 
+from georeset.build.release import EXPLORER_SPACE
 from georeset.normalize.languages import UNDETERMINED
 from georeset.publish import geo
 
@@ -528,4 +529,5 @@ def render(ctx: Context) -> str:
         ),
         sources="\n".join(f"   * {pinned(repo, rev)}" for repo, rev in ctx.sources.items()),
         code_url=ctx.code_url,
+        explorer_space=EXPLORER_SPACE,
     )

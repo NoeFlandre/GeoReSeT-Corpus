@@ -6,6 +6,7 @@ import polars as pl
 import pytest
 from huggingface_hub import DatasetCard
 
+from georeset.build.release import EXPLORER_SPACE
 from georeset.publish import card
 
 
@@ -104,6 +105,12 @@ def test_render_is_a_valid_card():
     assert "`me/up` @ `abc1234`" in text
     assert 'load_dataset("me/data", "fra_Latn", split="train")' in text
     assert "$" not in text.replace("$ ", "")
+
+
+def test_card_links_the_explorer_space_above_the_quick_start():
+    text = card.render(_context())
+    link = text.index(f"(https://huggingface.co/spaces/{EXPLORER_SPACE})")
+    assert link < text.index("## Quick start")
 
 
 SNAPSHOT = Path(__file__).parents[1] / "data" / "card_snapshot.md"
