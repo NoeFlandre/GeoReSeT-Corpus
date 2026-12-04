@@ -1,5 +1,7 @@
 # GeoReSeT Corpus
 
+![How the corpus is made](src/georeset/publish/assets/hero.png)
+
 Builds and publishes [`NoeFlandre/GeoReSeT-Corpus`](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus):
 multilingual sentences from websites, OpenStreetMap descriptions and Wikipedia / Wikivoyage articles, each tied to
 the OpenStreetMap polygon it describes and labelled for land-use / land-cover relevance by an LLM. The pipeline also
@@ -26,6 +28,7 @@ pipeline, the commands and the dataset layout.
 ```bash
 make check   # ruff format and lint, ty, pytest at 100% coverage, CRAP < 6
 make docs    # documentation site
+make hero    # the pipeline drawing at the top of the card (tools/hero, Node)
 ```
 
 ## Part of GeoReSeT
