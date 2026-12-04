@@ -484,3 +484,11 @@ def test_headline_counts_languages_by_iso_code_and_names_the_script_codes():
 
 def test_headline_names_no_script_codes_when_each_language_has_one():
     assert "10 sentences in 1 languages, tied to" in card.render(_context())
+
+
+def test_card_ends_with_its_citation_and_links_the_assessment():
+    text = card.render(_context())
+    assert text.rstrip().endswith("}\n```")
+    assert "\n\n## Citation\n\n```bibtex\n@misc{flandre2026georesetcorpus," in text
+    assert "\n\n\n## Citation" not in text
+    assert "(https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment)" in text

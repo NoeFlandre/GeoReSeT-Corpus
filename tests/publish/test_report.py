@@ -20,8 +20,8 @@ def test_build_card(layout):
     for name in ["map.png", *report.SENTENCE_MAPS]:
         assert (layout.out / "assets" / name).exists()
     assert (layout.out / "assets" / "languages.png").exists()
-    assert (layout.out / "assets" / "hero.png").read_bytes()[:4] == b"\x89PNG"
-    assert text.index("assets/hero.png") < text.index("# GeoReSeT Corpus")
+    assert (layout.out / "assets" / "pipeline.png").read_bytes()[:4] == b"\x89PNG"
+    assert text.index("# GeoReSeT Corpus") < text.index("](assets/pipeline.png)")
     assert report.partitions(layout.out) == [("website", "eng_Latn"), ("wikipedia", "fra_Latn")]
 
 
@@ -29,7 +29,7 @@ def test_plain_card_uses_plain_hero(layout):
     build_all(layout)
     (layout.work / "revisions.json").write_text(json.dumps({"me/up": "abcdef123"}))
     report.build_card(layout, "me/data")
-    assert (layout.out / "assets" / "hero.png").read_bytes() == report.HERO.read_bytes()
+    assert (layout.out / "assets" / "pipeline.png").read_bytes() == report.HERO.read_bytes()
 
 
 def test_hero_is_the_pipeline_drawing_of_tools_hero():
