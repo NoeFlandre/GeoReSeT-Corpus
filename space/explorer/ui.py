@@ -267,9 +267,14 @@ the same number per place and source, so quiet corners of the world show up too.
 
 
 def _method(corpus: Corpus) -> str:
-    """How a search works."""
+    """Which sentences are shown, and how a search works."""
     model = corpus.manifest["model"]
-    return f"""Queries are embedded with [`{model}`](https://huggingface.co/{model}) and the corpus' own
+    return f"""The sentences are those judged relevant by
+[`LiquidAI/LFM2.5-2.6B`](https://huggingface.co/LiquidAI/LFM2.5-2.6B), an LLM acting as the judge: does the
+sentence describe land use, land cover or a geographic environment observable by remote sensing? The corpus'
+second judge, Gemma, is not used here.
+
+Queries are embedded with [`{model}`](https://huggingface.co/{model}) and the corpus' own
 instruction, then matched against each sentence's original text and its English translation;
 a sentence counts once, with its better score. Each hexagon is an [H3](https://h3geo.org) cell
 of resolution {corpus.manifest["resolution"]}."""

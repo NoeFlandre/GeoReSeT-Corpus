@@ -236,3 +236,9 @@ def test_the_page_offers_only_the_search_as_an_api(explorer):
     api = ui.blocks(explorer).get_api_info()
     assert list(api["named_endpoints"]) == ["/search"]
     assert api["unnamed_endpoints"] == {}
+
+
+def test_the_method_names_the_judge_of_relevance(explorer):
+    method = ui._about(explorer.corpus)
+    assert "judged relevant by\n[`LiquidAI/LFM2.5-2.6B`]" in method
+    assert "Gemma" in method
