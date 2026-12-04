@@ -39,6 +39,7 @@ import pyarrow.dataset as ds
 from huggingface_hub import HfApi, SpaceHardware
 from huggingface_hub.errors import EntryNotFoundError
 
+from georeset.build.release import EXPLORER_SPACE
 from georeset.embed_queue import KEY_COLUMN
 from georeset.label import attach
 from georeset.label.text import sha256_text
@@ -349,7 +350,7 @@ def build(release: Path, out: Path, revision: str, target: int = SAMPLE, factory
     return manifest
 
 
-SPACE = "NoeFlandre/GeoReSeT-Corpus-Explorer"
+SPACE = EXPLORER_SPACE
 DATA_REPO = "NoeFlandre/GeoReSeT-Corpus-Explorer-data"
 APP = ("README.md", "app.py", "requirements.txt", "explorer/**")  # what the Space runs, from ``space/``
 DATA_CARD = """---

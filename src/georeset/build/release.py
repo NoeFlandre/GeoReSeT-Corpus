@@ -11,6 +11,7 @@ from georeset.translate.store import Bucket
 
 REPO = "NoeFlandre/GeoReSeT-Corpus"
 CODE_URL = "https://github.com/NoeFlandre/GeoReSeT-Corpus"
+EXPLORER_SPACE = "NoeFlandre/GeoReSeT-Corpus-Explorer"  # the Space to map and search the corpus
 CORPUS_FOLDERS = ("data", "unlabelled", "polygons")
 _PINNED = re.compile(r"huggingface\.co/datasets/([\w.-]+/[\w.-]+)/tree/([0-9a-f]{40})")
 # Pinned by the cards of v1.2 to v2.3 as the origin of copied folders, not a source; since deleted.
