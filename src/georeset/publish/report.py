@@ -122,7 +122,7 @@ def build_card(layout: Layout, repo_id: str) -> Path:
         extras=extras_context(layout.out),
         english=english_context(layout.out),
     )
-    shutil.copyfile(str(HERO), layout.out / "assets" / "hero.png")
+    shutil.copyfile(str(HERO), layout.out / "assets" / "pipeline.png")
     readme = layout.out / "README.md"
     readme.write_text(card.render(context))
     return readme

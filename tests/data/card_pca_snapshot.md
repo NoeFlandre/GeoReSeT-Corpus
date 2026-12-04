@@ -8,13 +8,15 @@ size_categories: ["n<1K"]
 configs: [{"config_name": "all", "data_files": [{"split": "train", "path": "data/*/*/*.parquet"}], "default": true}, {"config_name": "wikipedia", "data_files": [{"split": "train", "path": "data/wikipedia/*/*.parquet"}]}, {"config_name": "fra_Latn", "data_files": [{"split": "train", "path": "data/*/fra_Latn/*.parquet"}]}, {"config_name": "unlabelled", "data_files": [{"split": "train", "path": "unlabelled/*.parquet"}]}, {"config_name": "polygons", "data_files": [{"split": "train", "path": "polygons/shapes/*.parquet"}]}, {"config_name": "embeddings", "data_files": [{"split": "train", "path": "embeddings/*.parquet"}]}]
 ---
 
-![How the corpus is made: OpenStreetMap polygons link to websites, description tags and Wikipedia / Wikivoyage articles; their text is split into sentences in 85 languages; LFM2.5 and Gemma label each sentence for land-use relevance, NLLB translates it to English and Harrier embeds it; the corpus is published on the Hub, each sentence tied to its polygon](assets/hero.png)
-
 # GeoReSeT Corpus
+
+![How the corpus is made: OpenStreetMap polygons link to websites, description tags and Wikipedia / Wikivoyage articles; their text is split into sentences in 85 languages; LFM2.5 and Gemma label each sentence for land-use relevance, NLLB translates it to English and Harrier embeds it; the corpus is published on the Hub, each sentence tied to its polygon](assets/pipeline.png)
 
 **10 sentences in 1 languages, tied to 7 OpenStreetMap polygons in 2 regions, each labelled for land-use / land-cover relevance by two LLMs.**
 
 🗺️ **[Explore it on a map](https://huggingface.co/spaces/NoeFlandre/GeoReSeT-Corpus-Explorer)**: the GeoReSeT Corpus Explorer Space shows where the sentences are, lets you read them place by place, and finds the ones closest to a description of a landscape, in any language.
+
+📊 **[How much do the sentences say?](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment)** GeoReSeT Corpus Assessment measures how well an LLM or a nearest-neighbour vote recovers the habitat and land cover of each place from these sentences.
 
 Sentences come from the websites, `description` tags and Wikipedia / Wikivoyage articles linked to OpenStreetMap polygons. Every row is one sentence with a boolean `landuse` label, the language, and the location of the polygon it describes. Polygon shapes are in a separate `polygons` table.
 
@@ -210,3 +212,15 @@ Configs: `all` (default), one per source, one per language, `unlabelled`, `polyg
 * OpenStreetMap data (`osm_description` text, polygons, names, tags): [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © OpenStreetMap contributors.
 * Wikipedia and Wikivoyage text: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); `url` points to the exact revision for attribution.
 * Website text (`license = other`): © the respective site owners, included for research. To have content removed, open a discussion on this repository.
+
+## Citation
+
+```bibtex
+@misc{flandre2026georesetcorpus,
+  author       = {Flandre, No{\'e}},
+  title        = {GeoReSeT Corpus},
+  year         = {2026},
+  publisher    = {Hugging Face},
+  howpublished = {\url{https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus}}
+}
+```

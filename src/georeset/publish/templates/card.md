@@ -2,13 +2,15 @@
 $front_matter
 ---
 
-![$hero_alt](assets/hero.png)
-
 # $title
+
+![$hero_alt](assets/pipeline.png)
 
 **$sentences sentences in $languages, tied to $polygons OpenStreetMap polygons in $regions regions, each labelled for land-use / land-cover relevance by two LLMs.**$translation_headline
 
 🗺️ **[Explore it on a map](https://huggingface.co/spaces/$explorer_space)**: the GeoReSeT Corpus Explorer Space shows where the sentences are, lets you read them place by place, and finds the ones closest to a description of a landscape, in any language.
+
+📊 **[How much do the sentences say?](https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus-Assessment)** GeoReSeT Corpus Assessment measures how well an LLM or a nearest-neighbour vote recovers the habitat and land cover of each place from these sentences.
 
 Sentences come from the websites, `description` tags and Wikipedia / Wikivoyage articles linked to OpenStreetMap polygons. Every row is one sentence with a boolean `landuse` label, the language, and the location of the polygon it describes. Polygon shapes are in a separate `polygons` table.
 
@@ -143,5 +145,16 @@ $method_steps
 
 * OpenStreetMap data (`osm_description` text, polygons, names, tags): [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/), © OpenStreetMap contributors.
 * Wikipedia and Wikivoyage text: [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/); `url` points to the exact revision for attribution.
-* Website text (`license = other`): © the respective site owners, included for research. To have content removed, open a discussion on this repository.
-$translation_license
+* Website text (`license = other`): © the respective site owners, included for research. To have content removed, open a discussion on this repository.$translation_license
+
+## Citation
+
+```bibtex
+@misc{flandre2026georesetcorpus,
+  author       = {Flandre, No{\'e}},
+  title        = {GeoReSeT Corpus},
+  year         = {2026},
+  publisher    = {Hugging Face},
+  howpublished = {\url{https://huggingface.co/datasets/NoeFlandre/GeoReSeT-Corpus}}
+}
+```
