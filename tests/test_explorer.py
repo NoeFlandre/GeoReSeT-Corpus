@@ -320,3 +320,16 @@ def test_each_resolution_column_holds_cells_of_that_resolution():
             column = out[f"cell_r{r}"].to_list()
             assert [h3.get_resolution(c) for c in column] == [r, r]
     assert out["cell"].to_list() == [_cell(PARIS), _cell(LYON)]
+
+
+def test_the_data_card_names_every_file_the_build_writes():
+    card = explorer.DATA_CARD.format(revision="abc1234", resolution=4, sentences=10)
+    files = ("cells", "sentences", "breakdown", "places")
+    for name in (
+        *(f"{f}.parquet" for f in files),
+        "index.faiss",
+        "places.npy",
+        "reduced.npy",
+        "manifest.json",
+    ):
+        assert f"`{name}`" in card

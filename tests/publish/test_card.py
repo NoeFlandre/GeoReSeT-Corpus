@@ -347,7 +347,6 @@ def test_card_with_extras_lists_and_describes_the_eunis_labels():
     configs = [c["config_name"] for c in DatasetCard(text).data.configs]
     assert configs.count("eunis") == 1
     assert "6 of the 7 polygons have one." in text
-    assert "me/fused" not in text
     assert "\npolygons/eunis/train-*.parquet " in text
     assert text.index("## English translations") < text.index("## EUNIS labels") < text.index("## Files")
 

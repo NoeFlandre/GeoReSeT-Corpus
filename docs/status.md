@@ -17,6 +17,6 @@ Published on the Hub as [`NoeFlandre/GeoReSeT-Corpus`](https://huggingface.co/da
 
 1. Drop translation vectors flagged as outliers or wrong language from `embeddings_en` ([#5](https://github.com/NoeFlandre/GeoReSeT-Corpus/issues/5)).
 2. Regenerate the maps at H3 resolution 4 and the card ([#7](https://github.com/NoeFlandre/GeoReSeT-Corpus/issues/7)).
-3. Remove the Fused references ([#9](https://github.com/NoeFlandre/GeoReSeT-Corpus/issues/9)) and the one-off job scripts ([#10](https://github.com/NoeFlandre/GeoReSeT-Corpus/issues/10)).
+3. Remove the one-off job scripts ([#10](https://github.com/NoeFlandre/GeoReSeT-Corpus/issues/10)).
 4. Layout pass, tagged v2.6: label parts of about 1 GB, embeddings resharded to `train-N-of-M`, config `polygons` renamed `shapes` ([#11](https://github.com/NoeFlandre/GeoReSeT-Corpus/issues/11)).
 5. Retry the failed Gemma rows, starting with a sample of 50,000.
