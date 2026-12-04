@@ -311,6 +311,9 @@ MAP = """<div class="gx-wrap"><div class="gx-map"></div>
 <div class="gx-legend"></div></div>"""
 
 
+PRIVATE = "private"  # an event the page uses that is not part of its API
+
+
 def blocks(explorer: Explorer) -> gr.Blocks:
     """The whole page."""
     corpus = explorer.corpus
@@ -364,13 +367,15 @@ def blocks(explorer: Explorer) -> gr.Blocks:
 
         filters = [sources, languages]
         search = (explorer.run, [query, other, *filters, current, k], [world, panel, scores])
-        query.submit(*search)
-        other.submit(*search)
+        query.submit(*search, api_name="search")  # the one API endpoint; the page's other events stay private
+        other.submit(*search, api_visibility=PRIVATE)
         for chip in chips:
-            chip.click(lambda text=chip.value: text, outputs=query).then(*search)
+            chip.click(lambda text=chip.value: text, outputs=query, api_visibility=PRIVATE).then(
+                *search, api_visibility=PRIVATE
+            )
         redraw = [query, other, selected, *filters, current, k]
         for control in (*filters, k):
-            control.change(explorer.refresh, redraw, [world, panel, scores])
+            control.change(explorer.refresh, redraw, [world, panel, scores], api_visibility=PRIVATE)
 
         def set_detail(choice: str) -> tuple:
             """The Detail choice: auto leaves the detail to the zoom; a size pins it."""
@@ -378,8 +383,8 @@ def blocks(explorer: Explorer) -> gr.Blocks:
                 return gr.skip(), True
             return int(choice), False
 
-        detail.change(set_detail, [detail], [current, auto]).then(
-            explorer.refresh, redraw, [world, panel, scores]
+        detail.change(set_detail, [detail], [current, auto], api_visibility=PRIVATE).then(
+            explorer.refresh, redraw, [world, panel, scores], api_visibility=PRIVATE
         )
 
         def pick(
@@ -387,14 +392,14 @@ def blocks(explorer: Explorer) -> gr.Blocks:
         ) -> tuple[str, str, str]:
             return (*explorer.pick(evt.cell, scores, sources, languages, resolution), evt.cell)
 
-        world.pick(pick, [scores, *filters, current], [world, panel, selected])
+        world.pick(pick, [scores, *filters, current], [world, panel, selected], api_visibility=PRIVATE)
 
         def similar(
             sources: list[str], languages: list[str], resolution: int, evt: gr.EventData
         ) -> tuple[str, str]:
             return explorer.similar(evt.cell, sources, languages, resolution)
 
-        world.similar(similar, [*filters, current], [world, panel])
+        world.similar(similar, [*filters, current], [world, panel], api_visibility=PRIVATE)
 
         def zoom(
             sources: list[str], languages: list[str], scores: Scores, is_auto: bool, evt: gr.EventData
@@ -406,9 +411,16 @@ def blocks(explorer: Explorer) -> gr.Blocks:
             resolution = int(evt.resolution)
             return map_value(corpus, sources, languages, scores, resolution=resolution), resolution, None
 
-        world.zoom(zoom, [*filters, scores, auto], [world, current, selected])
-        surprise.click(explorer.surprise, [*filters, current], [world, panel, scores, selected])
-        clear.click(explorer.clear, [*filters, current], [world, panel, scores, selected, query, other])
+        world.zoom(zoom, [*filters, scores, auto], [world, current, selected], api_visibility=PRIVATE)
+        surprise.click(
+            explorer.surprise, [*filters, current], [world, panel, scores, selected], api_visibility=PRIVATE
+        )
+        clear.click(
+            explorer.clear,
+            [*filters, current],
+            [world, panel, scores, selected, query, other],
+            api_visibility=PRIVATE,
+        )
     return demo
 
 
