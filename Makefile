@@ -1,4 +1,11 @@
-.PHONY: check lint dead-code duplicates type test crap mutate docs run hero
+.PHONY: sync format check lint dead-code duplicates type test crap mutate docs run hero
+
+sync:
+	uv sync
+
+format:
+	uv run ruff format .
+	uv run ruff check --fix .
 
 check: lint type test crap docs  ## Everything CI runs
 
