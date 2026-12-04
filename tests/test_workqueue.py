@@ -141,9 +141,9 @@ def test_process_claims_with_an_empty_file_keeps_two_scratch_files_and_reports(b
     assert printed == [(("fra/00000: 2 texts in 1 s",), {"flush": True})]
 
 
-def test_results_paths_map_back_to_their_work_shard_only_once(bucket):
+def test_results_paths_map_back_to_their_work_shard_only_once(bucket, tmp_path):
     bucket.data.update({"work/x/results/0.parquet": b"", "results/x/results/0.parquet": b""})
-    run = workqueue.Worker(bucket, _upper, None, 0, budget_s=1e6, clock=Clock(0.0))
+    run = workqueue.Worker(bucket, _upper, tmp_path, 0, budget_s=1e6, clock=Clock(0.0))
     assert run.next_shard() is None
 
 

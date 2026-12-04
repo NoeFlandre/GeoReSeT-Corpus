@@ -94,11 +94,11 @@ def _context():
 
 def test_render_is_a_valid_card():
     text = card.render(_context())
-    parsed = DatasetCard(text)
-    assert parsed.data.license == ["odbl", "cc-by-sa-4.0", "other"]
-    assert parsed.data.language == ["fra"]
-    assert parsed.data.size_categories == ["n<1K"]
-    assert [c["config_name"] for c in parsed.data.configs][:2] == ["all", "wikipedia"]
+    meta = DatasetCard(text).data.to_dict()
+    assert meta["license"] == ["odbl", "cc-by-sa-4.0", "other"]
+    assert meta["language"] == ["fra"]
+    assert meta["size_categories"] == ["n<1K"]
+    assert [c["config_name"] for c in meta["configs"]][:2] == ["all", "wikipedia"]
     assert "# GeoReSeT Corpus" in text
     assert "| wikipedia | 10 | 50 | 3 | 1 | 2 | 40.0% |" in text
     assert "**total**" in text
@@ -170,7 +170,7 @@ def test_pinned():
 def test_example_language_prefers_french_else_first():
     def example(partitions):
         ctx = _context()
-        text = card.render(card.Context(**{**ctx.__dict__, "partitions": partitions}))
+        text = card.render(replace(ctx, partitions=partitions))
         return text.split('load_dataset("me/data", "')[1].split('"')[0]
 
     assert example([("s", "deu_Latn"), ("s", "fra_Latn")]) == "fra_Latn"
@@ -179,9 +179,7 @@ def test_example_language_prefers_french_else_first():
 
 def test_sources_are_listed_one_per_line():
     ctx = _context()
-    text = card.render(
-        card.Context(**{**ctx.__dict__, "sources": {"a/x": "1111111aaa", "b/y": "2222222bbb"}})
-    )
+    text = card.render(replace(ctx, sources={"a/x": "1111111aaa", "b/y": "2222222bbb"}))
     assert (
         "   * [`a/x` @ `1111111`](https://huggingface.co/datasets/a/x/tree/1111111aaa)\n"
         "   * [`b/y` @ `2222222`](https://huggingface.co/datasets/b/y/tree/2222222bbb)\n"
@@ -228,9 +226,8 @@ def _themes(corpus=_LANDUSE):
 
 
 def test_themed_card_lists_the_embeddings():
-    text = card.render(card.Context(**{**_context().__dict__, "themes": (_themes(),)}))
-    parsed = DatasetCard(text)
-    assert [c["config_name"] for c in parsed.data.configs][-1] == "embeddings"
+    text = card.render(replace(_context(), themes=(_themes(),)))
+    assert [c["config_name"] for c in DatasetCard(text).data.to_dict()["configs"]][-1] == "embeddings"
     assert "\nembeddings/train-*.parquet                 relevant sentences, one vector each" in text
     assert "`polygons`, `embeddings`." in text
     assert "\n7. **Embeddings of the relevant sentences.** The 1,234 distinct sentences" in text
@@ -240,7 +237,7 @@ def test_themed_card_lists_the_embeddings():
 
 
 def test_themes_step_follows_the_last_method_step():
-    text = card.render(card.Context(**{**_context().__dict__, "themes": (_themes(),)}))
+    text = card.render(replace(_context(), themes=(_themes(),)))
     assert "Code: https://github.com/me/code\n7. **Embeddings of the relevant sentences.**" in text
 
 
@@ -251,12 +248,10 @@ def test_english_pca_shares_the_sentences_vectors():
         what="relevant sentences in English",
         suffix="_english",
     )
-    text = card.render(
-        card.Context(**{**_context().__dict__, "themes": (_themes(), _themes(corpus=english))})
-    )
+    text = card.render(replace(_context(), themes=(_themes(), _themes(corpus=english))))
     # Same vectors: one file line, one config, one method step.
     assert text.count("embeddings/train-*.parquet ") == 1
-    configs = [c["config_name"] for c in DatasetCard(text).data.configs]
+    configs = [c["config_name"] for c in DatasetCard(text).data.to_dict()["configs"]]
     assert configs.count("embeddings") == 1
     assert "**Embeddings of the relevant sentences in English.**" not in text
 
@@ -288,16 +283,16 @@ TRANSLATED_SNAPSHOT = Path(__file__).parents[1] / "data" / "card_translated_snap
 
 def test_translated_card_matches_snapshot():
     """The plain card plus the translation columns. Regenerate with ``UPDATE_SNAPSHOTS=1``."""
-    text = card.render(card.Context(**{**_context().__dict__, "translation": _translation()}))
+    text = card.render(replace(_context(), translation=_translation()))
     if os.environ.get("UPDATE_SNAPSHOTS"):
         TRANSLATED_SNAPSHOT.write_text(text)
     assert text == TRANSLATED_SNAPSHOT.read_text()
-    assert DatasetCard(text).data.pretty_name == "GeoReSeT Corpus"
+    assert DatasetCard(text).data.to_dict()["pretty_name"] == "GeoReSeT Corpus"
     assert "$" not in text.replace("$ ", "")
 
 
 def test_translated_card_states_what_was_translated():
-    text = card.render(card.Context(**{**_context().__dict__, "translation": _translation()}))
+    text = card.render(replace(_context(), translation=_translation()))
     assert (
         "English text comes with them: 7 sentences machine-translated with NLLB-200 and 3 already in English"
         in text
@@ -330,7 +325,7 @@ EXTRAS_SNAPSHOT = Path(__file__).parents[1] / "data" / "card_extras_snapshot.md"
 
 
 def _with_extras(**more):
-    return card.Context(**{**_context().__dict__, "extras": _extras(), **more})
+    return replace(_context(), extras=_extras(), **more)
 
 
 def test_card_with_extras_matches_snapshot():
@@ -344,7 +339,7 @@ def test_card_with_extras_matches_snapshot():
 
 def test_card_with_extras_lists_and_describes_the_eunis_labels():
     text = card.render(_with_extras(translation=_translation()))
-    configs = [c["config_name"] for c in DatasetCard(text).data.configs]
+    configs = [c["config_name"] for c in DatasetCard(text).data.to_dict()["configs"]]
     assert configs.count("eunis") == 1
     assert "6 of the 7 polygons have one." in text
     assert "\npolygons/eunis/train-*.parquet " in text
@@ -384,7 +379,7 @@ def _english():
 
 
 def _with_english(**more):
-    return card.Context(**{**_context().__dict__, "english": _english(), **more})
+    return replace(_context(), english=_english(), **more)
 
 
 ENGLISH_SNAPSHOT = Path(__file__).parents[1] / "data" / "card_english_snapshot.md"
@@ -401,7 +396,7 @@ def test_card_with_english_vectors_matches_snapshot():
 
 def test_card_with_english_vectors_lists_and_describes_them():
     text = card.render(_with_english(translation=_translation(), extras=_extras()))
-    assert [c["config_name"] for c in DatasetCard(text).data.configs][-1] == "embeddings_en"
+    assert [c["config_name"] for c in DatasetCard(text).data.to_dict()["configs"]][-1] == "embeddings_en"
     assert "8. **Embeddings of the English translations.** The 4 distinct `text_en`" in text
     assert "instruction `Instruct: what\\nQuery: `, last-token pooling, at most 512 tokens" in text
     assert "[`me/embedder`](https://huggingface.co/me/embedder)" in text
@@ -423,7 +418,7 @@ def _pool():
 
 
 def _plain_with_pca():
-    return card.Context(**{**_context().__dict__, "themes": (_themes(), _pool())})
+    return replace(_context(), themes=(_themes(), _pool()))
 
 
 def test_pca_section_has_both_maps_and_a_method():
@@ -445,7 +440,7 @@ def test_pca_table_lists_each_axis_with_its_variance_only():
 
 def test_pca_section_is_empty_without_both_maps():
     assert card.pca_parts(_context()) == {"section": ""}
-    assert card.pca_parts(card.Context(**{**_context().__dict__, "themes": (_themes(),)})) == {"section": ""}
+    assert card.pca_parts(replace(_context(), themes=(_themes(),))) == {"section": ""}
     assert "## Principal components" in card.render(_plain_with_pca())
 
 

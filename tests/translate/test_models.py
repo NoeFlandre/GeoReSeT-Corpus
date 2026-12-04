@@ -1,4 +1,5 @@
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -40,7 +41,7 @@ class FakeTranslator:
 
 
 def _nllb():
-    return models.Nllb(None, FakeTranslator(), FakeTokenizer(), batch_tokens=64)
+    return models.Nllb(Path("nllb"), FakeTranslator(), FakeTokenizer(), batch_tokens=64)
 
 
 def test_count_is_tokens_without_specials_in_the_source_language():
@@ -65,7 +66,7 @@ def test_translate_decodes_greedily_into_english_and_cuts_each_output_to_its_bud
 
 
 def test_default_batch_size():
-    assert models.Nllb(None, FakeTranslator(), FakeTokenizer()).batch_tokens == models.BATCH_TOKENS
+    assert models.Nllb(Path("nllb"), FakeTranslator(), FakeTokenizer()).batch_tokens == models.BATCH_TOKENS
 
 
 class FakeFastText:

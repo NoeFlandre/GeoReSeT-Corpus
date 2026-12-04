@@ -1,3 +1,4 @@
+import inspect
 import io
 import json
 import typing
@@ -265,7 +266,7 @@ def test_encoder_loads_the_model_on_the_gpu_with_the_settings_of_embeddings(monk
     monkeypatch.setitem(sys.modules, "sentence_transformers", SimpleNamespace(SentenceTransformer=FakeModel))
     encode = embedding.encoder("bfloat16")
     assert FakeModel.made == [(embedding.themes.MODEL, "cuda", {"dtype": "bfloat16"})]
-    model = encode.__closure__[0].cell_contents
+    model = inspect.getclosurevars(encode).nonlocals["model"]
     assert model.max_seq_length == 512
     assert encode(["a", "b"]).shape == (2, 2)
     assert model.calls == [

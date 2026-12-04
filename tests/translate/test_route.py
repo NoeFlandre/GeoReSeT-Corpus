@@ -1,4 +1,5 @@
 import hashlib
+from typing import cast
 
 import numpy as np
 import polars as pl
@@ -67,7 +68,8 @@ def test_routed_rows():
 
 def test_overrides_compare_probabilities_in_float64():
     rows = _rows(("a", "Home", "hin_Deva", "website", None))
-    probability = np.array([route.THRESHOLD], dtype=np.float32)  # 0.89999998 once widened
+    # GlotLID yields float32 scalars: 0.89999998 once widened.
+    probability = cast("list[float]", list(np.array([route.THRESHOLD], dtype=np.float32)))
     assert route.overrides(rows, ["eng_Latn"], probability).height == 0
 
 

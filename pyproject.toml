@@ -119,6 +119,11 @@ allow-star-arg-any = true  # **kwargs passed through to matplotlib
 
 # --- Dead code (YAGNI) and duplicate code (DRY) ---------------------------------
 
+# Tests hand duck-typed fakes (buckets, Hub clients, semaphores) to code typed for the real thing.
+[[tool.ty.overrides]]
+include = ["tests/**"]
+rules = { invalid-argument-type = "ignore" }
+
 [tool.vulture]
 paths = ["src", "tests", "tools"]
 min_confidence = 60
